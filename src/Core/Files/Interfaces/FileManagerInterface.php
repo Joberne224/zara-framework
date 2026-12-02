@@ -1,5 +1,5 @@
 <?php
-// file: Zara/Core/Http/Interfaces/FileManagerInterface.php
+// file: Zara/Core/Files/Interfaces/FileManagerInterface.php
 declare(strict_types=1);
 
 namespace Zara\Core\Files\Interfaces;

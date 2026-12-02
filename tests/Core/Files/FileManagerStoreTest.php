@@ -139,6 +139,13 @@ try {
         !(new HttpUploadOriginChecker())->isUploaded($tmpPath),
         'The production upload-origin checker accepted a local test file.',
     );
+
+    $webp = 'RIFF' . pack('V', 4) . 'WEBP';
+    file_put_contents($tmpPath, $webp);
+    $webpFile = new File('preview.webp', 'image/webp', $tmpPath, UPLOAD_ERR_OK, strlen($webp));
+    $webpStored = (new FileManager(new MemoryFileDisk(), new StubUploadOriginChecker(true)))
+        ->store($webpFile, 'images');
+    expectFileManagerTest($webpStored->mimeType === 'image/webp', 'A WebP upload was not accepted.');
 } finally {
     unlink($tmpPath);
 }

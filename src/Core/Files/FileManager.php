@@ -27,6 +27,7 @@ class FileManager implements FileManagerInterface
         'png'  => ['image/png'],
         'gif'  => ['image/gif'],
         'pdf'  => ['application/pdf'],
+        'webp' => ['image/webp'],
     ];
 
     private array $allowedExtensions;
@@ -40,7 +41,7 @@ class FileManager implements FileManagerInterface
     public function __construct(
         private readonly DiskInterface $disk,
         private readonly UploadOriginCheckerInterface $uploadOriginChecker,
-        array $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'pdf'],
+        array $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'webp'],
         int $maxSize = 5242880,
         ?array $mimeTypes = null,
     ) {
