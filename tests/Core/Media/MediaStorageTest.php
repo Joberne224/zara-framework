@@ -3,13 +3,11 @@
 declare(strict_types=1);
 
 require dirname(__DIR__, 3) . '/vendor/autoload.php';
-require_once dirname(__DIR__, 3) . '/database/migrations/2026_12_02_123004_create_media_assets_table.php';
 
 use Zara\Core\Media\MediaStorageConfig;
 use Zara\Core\Media\MediaAsset;
 use Zara\Core\Media\MediaModule;
 use Zara\Core\Media\MediaThumbnailer;
-use Zara\Core\Media\Migrations\CreateMediaAssetsTable;
 use Zara\Container\Container;
 use Zara\Auth\GenericIdentity;
 use Zara\Auth\Interfaces\AuthenticationInterface;
@@ -30,8 +28,10 @@ use Zara\Core\Storage\LocalDisk;
 use Zara\Core\Storage\PathResolver;
 use Zara\Database\SqliteConfig;
 use Zara\Database\SqliteDatabase;
-use Zara\Database\Schema\Blueprint;
 use Zara\Database\Schema\Schema;
+use Zara\Database\Migrations\Internal\MigrationClassResolver;
+use Zara\Database\Migrations\Internal\MigrationFileScanner;
+use Zara\Database\Migrations\Migration;
 use Zara\Entity\AttributeHydrator;
 use Zara\Entity\Casting\CasterRegistry;
 use Zara\Entity\EntityManager;
@@ -179,7 +179,17 @@ try {
     $database = new SqliteDatabase(new SqliteConfig(':memory:'));
     $database->connect();
     $schema = Schema::forDatabase($database);
-    $migration = new CreateMediaAssetsTable();
+    $migrationsPath = dirname(__DIR__, 3) . '/database/migrations';
+    $migrationNamespace = 'App\\Database\\Migrations';
+    $scanner = new MigrationFileScanner($migrationsPath);
+    $migrationName = '2026_12_02_123004_create_media_assets_table';
+    expectMediaTest(
+        in_array($migrationName, $scanner->scan(), true),
+        'The media assets migration was not discovered.',
+    );
+    $migration = (new MigrationClassResolver($migrationNamespace, $migrationsPath))
+        ->resolve($scanner->pathFor($migrationName), $migrationName);
+    expectMediaTest($migration instanceof Migration, 'The resolved migration has an unexpected type.');
     $migration->up($database, $schema);
 
     $hydrator = new AttributeHydrator($metadataFactory, new ScalarCaster(), new CasterRegistry());

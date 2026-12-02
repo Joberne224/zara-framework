@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Zara\Core\Media\Migrations;
+namespace App\Database\Migrations;
 
 use Zara\Database\DatabaseInterface;
 use Zara\Database\Migrations\Migration;
