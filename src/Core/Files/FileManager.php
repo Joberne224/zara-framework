@@ -5,9 +5,11 @@ namespace Zara\Core\Files;
 
 use Zara\Core\Files\Interfaces\FileInterface;
 use Zara\Core\Files\Interfaces\FileManagerInterface;
-use Zara\Core\Files\FileValidationResult;
+use Zara\Core\Files\Exceptions\FileStorageException;
+use Zara\Core\Files\Exceptions\FileValidationException;
 use Zara\Core\Storage\DiskInterface;
-use Zara\Core\Storage\Exceptions\StorageException;
+use RuntimeException;
+use Throwable;
 
 class FileManager implements FileManagerInterface
 {
@@ -91,19 +93,22 @@ class FileManager implements FileManagerInterface
         }
     }
 
-    public function store(FileInterface $file, string $destination, ?string $filename = null): bool
+    public function store(FileInterface $file, string $destination, ?string $filename = null): StoredFile
     {
         $validation = $this->validateFile($file);
 
         if (!$validation->isValid()) {
-            return false;
+            throw new FileValidationException($validation);
         }
 
         // Without this, we lose the guarantee move_uploaded_file() used to
         // give us for free: that tmpName really came from an HTTP upload,
         // not an arbitrary path.
         if (!is_uploaded_file($file->getTmpName())) {
-            return false;
+            throw new FileValidationException(new FileValidationResult(
+                false,
+                ['The temporary file is not a valid HTTP upload.'],
+            ));
         }
 
         $ext      = strtolower(pathinfo($file->getName(), PATHINFO_EXTENSION));
@@ -116,20 +121,39 @@ class FileManager implements FileManagerInterface
 
         $relativePath = rtrim($destination, '/') . '/' . $basename . '.' . $ext;
 
-        $contents = file_get_contents($file->getTmpName());
+        try {
+            $contents = file_get_contents($file->getTmpName());
+        } catch (Throwable $exception) {
+            throw new FileStorageException($exception);
+        }
         if ($contents === false) {
-            return false;
+            throw new FileStorageException(new RuntimeException('Failed to read the uploaded file.'));
+        }
+
+        $mimeType = $this->detectRealMimeType($file->getTmpName());
+        $expectedMimes = $this->mimeTypes[$ext] ?? [];
+        if ($mimeType === null || !in_array($mimeType, $expectedMimes, true)) {
+            throw new FileValidationException(new FileValidationResult(
+                false,
+                ['File content no longer matches its extension.'],
+            ));
         }
 
         try {
-            // PathResolver (via disk) neutralizes any residual traversal in
-            // $relativePath, and the write is atomic (tmp + rename).
+            // PathResolver (via disk) neutralizes residual traversal in the
+            // relative path, and LocalDisk writes atomically.
             $this->disk->write($relativePath, $contents);
-        } catch (StorageException) {
-            return false;
+        } catch (Throwable $exception) {
+            throw new FileStorageException($exception);
         }
 
-        return true;
+        return new StoredFile(
+            path: $relativePath,
+            size: strlen($contents),
+            mimeType: $mimeType,
+            originalName: $file->getName(),
+            hash: hash('sha256', $contents),
+        );
     }
 
     public function validate(FileInterface $file): bool

@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Zara\Core\Files\Interfaces;
 
 use Zara\Core\Files\Interfaces\FileInterface;
+use Zara\Core\Files\Exceptions\FileStorageException;
+use Zara\Core\Files\Exceptions\FileValidationException;
+use Zara\Core\Files\StoredFile;
 
 /**
  * Defines the contract for a file management service.
@@ -19,9 +22,11 @@ interface FileManagerInterface
      *
      * @param FileInterface $file The file to store.
      * @param string $destination The destination path.
-     * @return bool Returns true on success, false otherwise.
+     * @param string|null $filename Optional stored filename without its extension.
+     * @throws FileValidationException When the upload is invalid or not an HTTP upload.
+     * @throws FileStorageException When reading or writing the file fails.
      */
-    public function store(FileInterface $file, string $destination): bool;
+    public function store(FileInterface $file, string $destination, ?string $filename = null): StoredFile;
 
     /**
      * Validates an uploaded file based on predefined rules.
