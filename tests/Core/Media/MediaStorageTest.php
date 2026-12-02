@@ -3,11 +3,13 @@
 declare(strict_types=1);
 
 require dirname(__DIR__, 3) . '/vendor/autoload.php';
+require_once dirname(__DIR__, 3) . '/database/migrations/2026_12_02_123004_create_media_assets_table.php';
 
 use Zara\Core\Media\MediaStorageConfig;
 use Zara\Core\Media\MediaAsset;
 use Zara\Core\Media\MediaModule;
 use Zara\Core\Media\MediaThumbnailer;
+use Zara\Core\Media\Migrations\CreateMediaAssetsTable;
 use Zara\Container\Container;
 use Zara\Auth\GenericIdentity;
 use Zara\Auth\Interfaces\AuthenticationInterface;
@@ -176,19 +178,9 @@ try {
     } else {
     $database = new SqliteDatabase(new SqliteConfig(':memory:'));
     $database->connect();
-    Schema::forDatabase($database)->create('media_assets', static function (Blueprint $table): void {
-        $table->id();
-        $table->string('owner_id', 191);
-        $table->string('path', 1024);
-        $table->string('original_name', 255);
-        $table->string('mime_type', 127);
-        $table->bigInteger('size')->unsigned();
-        $table->string('sha256', 64);
-        $table->integer('width')->nullable();
-        $table->integer('height')->nullable();
-        $table->string('thumbnail_path', 1024)->nullable();
-        $table->dateTime('created_at');
-    });
+    $schema = Schema::forDatabase($database);
+    $migration = new CreateMediaAssetsTable();
+    $migration->up($database, $schema);
 
     $hydrator = new AttributeHydrator($metadataFactory, new ScalarCaster(), new CasterRegistry());
     $trackedHydrator = new TrackedHydrator($hydrator, $metadataFactory);
@@ -365,6 +357,15 @@ try {
             'A media record with a missing thumbnail file did not return 404.',
         );
     }
+
+    $migration->down($database, $schema);
+    expectMediaTest(
+        $database->fetchColumn(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+            ['media_assets'],
+        ) === null,
+        'The media assets migration did not drop its table.',
+    );
     }
 } finally {
     if ($thumbnailPath !== null && isset($disk) && $disk->exists($thumbnailPath)) {
