@@ -1,0 +1,302 @@
+<?php
+
+declare(strict_types=1);
+
+require dirname(__DIR__, 3) . '/vendor/autoload.php';
+
+use Zara\Core\Media\MediaStorageConfig;
+use Zara\Core\Media\MediaAsset;
+use Zara\Core\Media\MediaModule;
+use Zara\Core\Media\MediaThumbnailer;
+use Zara\Container\Container;
+use Zara\Auth\GenericIdentity;
+use Zara\Auth\Interfaces\AuthenticationInterface;
+use Zara\Auth\Interfaces\IdentityInterface;
+use Zara\Authorization\Interfaces\AuthorizationInterface;
+use Zara\Core\Files\File;
+use Zara\Core\Files\FileManager;
+use Zara\Core\Files\Interfaces\FileInterface;
+use Zara\Core\Files\Interfaces\FileManagerInterface;
+use Zara\Core\Files\Interfaces\UploadOriginCheckerInterface;
+use Zara\Core\Files\StoredFile;
+use Zara\Core\Http\Middleware\AuthMiddleware;
+use Zara\Core\Media\MediaAccessController;
+use Zara\Core\Media\MediaRepository;
+use Zara\Core\Media\MediaLibrary;
+use Zara\Core\Routing\Interfaces\RouterInterface;
+use Zara\Core\Storage\LocalDisk;
+use Zara\Core\Storage\PathResolver;
+use Zara\Database\SqliteConfig;
+use Zara\Database\SqliteDatabase;
+use Zara\Database\Schema\Blueprint;
+use Zara\Database\Schema\Schema;
+use Zara\Entity\AttributeHydrator;
+use Zara\Entity\Casting\CasterRegistry;
+use Zara\Entity\EntityManager;
+use Zara\Entity\EntityServices;
+use Zara\Entity\Relation\PivotWriter;
+use Zara\Entity\Relation\RelationLoader;
+use Zara\Entity\ScalarCaster;
+use Zara\Entity\TrackedHydrator;
+use Zara\Core\Routing\Router;
+use Zara\Entity\Metadata\MetadataFactory;
+
+final class MediaTestUploadOriginChecker implements UploadOriginCheckerInterface
+{
+    public function isUploaded(string $tmpPath): bool
+    {
+        return true;
+    }
+}
+
+final class MediaTestFileManager implements FileManagerInterface
+{
+    public int $storeCalls = 0;
+
+    public function store(FileInterface $file, string $destination, ?string $filename = null): StoredFile
+    {
+        $this->storeCalls++;
+        throw new RuntimeException('The file manager should not be called for an oversized image.');
+    }
+
+    public function validate(FileInterface $file): bool { return true; }
+
+    public function delete(string $path): bool { return true; }
+}
+
+final class MediaTestAuthentication implements AuthenticationInterface
+{
+    public function __construct(private ?IdentityInterface $identity)
+    {
+    }
+
+    public function authenticate(string $identifier, string $password): bool { return false; }
+
+    public function check(): bool { return $this->identity !== null; }
+
+    public function user(): ?IdentityInterface { return $this->identity; }
+
+    public function logout(): void { $this->identity = null; }
+}
+
+final class MediaTestAuthorization implements AuthorizationInterface
+{
+    public function __construct(private readonly bool $allowed)
+    {
+    }
+
+    public function isGranted(IdentityInterface $identity, string $permission, ?object $subject = null): bool
+    {
+        return $this->allowed;
+    }
+
+    public function hasAnyRole(IdentityInterface $identity, array $roles): bool
+    {
+        return false;
+    }
+}
+
+function expectMediaTest(bool $condition, string $message): void
+{
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+
+$root = sys_get_temp_dir() . '/zara-media-' . bin2hex(random_bytes(8));
+$publicRoot = $root . '/public';
+$privateRoot = $root . '/private';
+mkdir($publicRoot, 0700, true);
+mkdir($privateRoot, 0700, true);
+$uploadPath = null;
+$storedPath = null;
+$database = null;
+
+try {
+    $config = new MediaStorageConfig('media', $publicRoot);
+    $config->assertPrivate(new LocalDisk(new PathResolver($privateRoot)));
+
+    $metadataFactory = new MetadataFactory();
+    $metadata = $metadataFactory->metadataFor(MediaAsset::class);
+    expectMediaTest($metadata->table === 'media_assets', 'Media entity table mapping is incorrect.');
+    expectMediaTest(
+        isset($metadata->columnToProperty['owner_id'], $metadata->columnToProperty['sha256']),
+        'Media entity columns are missing from the mapping.',
+    );
+
+    $router = new Router();
+    $container = new Container($root);
+    $container->set(RouterInterface::class, $router);
+    MediaModule::register($container, $config);
+    expectMediaTest($router->hasRoute('media.show'), 'The protected media route was not registered.');
+    expectMediaTest(
+        in_array(AuthMiddleware::class, $router->getRoutes()[0]['middlewares'], true),
+        'The media route is missing authentication middleware.',
+    );
+
+    try {
+        $config->assertPrivate(new LocalDisk(new PathResolver($publicRoot)));
+        throw new RuntimeException('Media storage inside the public root was accepted.');
+    } catch (InvalidArgumentException $exception) {
+        expectMediaTest(
+            str_contains($exception->getMessage(), 'outside the public web root'),
+            'The public-root rejection had an unexpected error.',
+        );
+    }
+
+    try {
+        new MediaStorageConfig('../public', $publicRoot);
+        throw new RuntimeException('A traversing media directory was accepted.');
+    } catch (InvalidArgumentException) {
+    }
+
+    if (!extension_loaded('gd')) {
+        expectMediaTest(
+            (new MediaThumbnailer())->create(
+                new LocalDisk(new PathResolver($privateRoot)),
+                'source.png',
+                'media/thumbnail.jpg',
+                40000000,
+            ) === null,
+            'Thumbnail generation did not skip cleanly when GD is unavailable.',
+        );
+    }
+
+    if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        echo "Skipping media persistence integration: pdo_sqlite is unavailable.\n";
+    } else {
+    $database = new SqliteDatabase(new SqliteConfig(':memory:'));
+    $database->connect();
+    Schema::forDatabase($database)->create('media_assets', static function (Blueprint $table): void {
+        $table->id();
+        $table->string('owner_id', 191);
+        $table->string('path', 1024);
+        $table->string('original_name', 255);
+        $table->string('mime_type', 127);
+        $table->bigInteger('size')->unsigned();
+        $table->string('sha256', 64);
+        $table->integer('width')->nullable();
+        $table->integer('height')->nullable();
+        $table->string('thumbnail_path', 1024)->nullable();
+        $table->dateTime('created_at');
+    });
+
+    $hydrator = new AttributeHydrator($metadataFactory, new ScalarCaster(), new CasterRegistry());
+    $trackedHydrator = new TrackedHydrator($hydrator, $metadataFactory);
+    $relationLoader = new RelationLoader($database, $metadataFactory, $trackedHydrator);
+    $hydrator->setRelationLoader($relationLoader);
+    $entities = new EntityManager(new EntityServices(
+        $database,
+        $hydrator,
+        $metadataFactory,
+        $trackedHydrator,
+        $relationLoader,
+        new PivotWriter($database),
+    ));
+
+    $disk = new LocalDisk(new PathResolver($privateRoot));
+    $config = new MediaStorageConfig('media', $publicRoot, createThumbnails: false);
+    $repository = new MediaRepository($entities, $database, $metadataFactory);
+    $fileManager = new FileManager($disk, new MediaTestUploadOriginChecker());
+
+    $largeImagePath = tempnam(sys_get_temp_dir(), 'zara-media-large-image-');
+    if ($largeImagePath === false) {
+        throw new RuntimeException('Unable to create an oversized image test file.');
+    }
+    try {
+        $pngHeader = "\x89PNG\r\n\x1a\n"
+            . pack('N', 13) . 'IHDR'
+            . pack('N', 4100) . pack('N', 4000)
+            . chr(8) . chr(2) . chr(0) . chr(0) . chr(0)
+            . pack('N', 0);
+        file_put_contents($largeImagePath, $pngHeader);
+        $largeImage = new File('large.png', 'image/png', $largeImagePath, UPLOAD_ERR_OK, strlen($pngHeader));
+        $countingFileManager = new MediaTestFileManager();
+        $limitedLibrary = new MediaLibrary(
+            $countingFileManager,
+            $disk,
+            $repository,
+            new MediaStorageConfig('media', $publicRoot, maxImagePixels: 16000000),
+            new MediaThumbnailer(),
+        );
+
+        try {
+            $limitedLibrary->store($largeImage, new GenericIdentity(42));
+            throw new RuntimeException('An oversized image was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            expectMediaTest(
+                str_contains($exception->getMessage(), 'pixel limit'),
+                'Oversized image rejection used an unexpected error.',
+            );
+        }
+        expectMediaTest(
+            $countingFileManager->storeCalls === 0,
+            'An oversized image reached FileManager before it was rejected.',
+        );
+    } finally {
+        unlink($largeImagePath);
+    }
+
+    $uploadPath = tempnam(sys_get_temp_dir(), 'zara-media-upload-');
+    if ($uploadPath === false) {
+        throw new RuntimeException('Unable to create a media test upload.');
+    }
+
+    $pdf = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n";
+    file_put_contents($uploadPath, $pdf);
+    $upload = new File('document.pdf', 'application/pdf', $uploadPath, UPLOAD_ERR_OK, strlen($pdf));
+    $owner = new GenericIdentity(42);
+    $library = new MediaLibrary($fileManager, $disk, $repository, $config, new MediaThumbnailer());
+    $asset = $library->store($upload, $owner);
+    $storedPath = $asset->path;
+
+    expectMediaTest($asset->id !== null, 'The media record was not persisted.');
+    expectMediaTest($asset->ownerId === '42', 'The media owner was not persisted.');
+    expectMediaTest($asset->sha256 === hash('sha256', $pdf), 'The media hash was not persisted.');
+    expectMediaTest(
+        $library->findOwned($asset->id, $owner)?->path === $asset->path,
+        'The media repository could not retrieve the owner-scoped record.',
+    );
+
+    $authorizedController = new MediaAccessController(
+        new MediaTestAuthentication($owner),
+        new MediaTestAuthorization(true),
+        $repository,
+        $disk,
+    );
+    $mediaResponse = $authorizedController->show((string) $asset->id);
+    expectMediaTest($mediaResponse->getStatusCode() === 200, 'An authorized owner could not read media.');
+    expectMediaTest($mediaResponse->getHeader('X-Content-Type-Options') === 'nosniff', 'Media response is missing nosniff.');
+    expectMediaTest($mediaResponse->getHeader('Content-Disposition') === 'attachment', 'Non-image media was not served as an attachment.');
+    expectMediaTest($mediaResponse->getBody()->getContents() === $pdf, 'The media endpoint returned incorrect contents.');
+
+    $deniedController = new MediaAccessController(
+        new MediaTestAuthentication($owner),
+        new MediaTestAuthorization(false),
+        $repository,
+        $disk,
+    );
+    expectMediaTest(
+        $deniedController->show((string) $asset->id)->getStatusCode() === 404,
+        'An unauthorized identity was able to read media.',
+    );
+    }
+} finally {
+    if ($storedPath !== null && isset($disk) && $disk->exists($storedPath)) {
+        $disk->delete($storedPath);
+    }
+    if ($uploadPath !== null && is_file($uploadPath)) {
+        unlink($uploadPath);
+    }
+    if (isset($database)) {
+        $database->disconnect();
+    }
+    if (is_dir($privateRoot . '/media')) {
+        rmdir($privateRoot . '/media');
+    }
+    rmdir($privateRoot);
+    rmdir($publicRoot);
+    rmdir($root);
+}
+
+echo "Media storage tests passed.\n";
