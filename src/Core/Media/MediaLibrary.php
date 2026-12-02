@@ -69,17 +69,18 @@ final class MediaLibrary
                 }
             }
 
-            $asset = new MediaAsset();
-            $asset->ownerId = (string) $owner->getId();
-            $asset->path = $stored->path;
-            $asset->originalName = $stored->originalName;
-            $asset->mimeType = $stored->mimeType;
-            $asset->size = $stored->size;
-            $asset->sha256 = $stored->hash;
-            $asset->width = $dimensions['width'] ?? null;
-            $asset->height = $dimensions['height'] ?? null;
-            $asset->thumbnailPath = $thumbnailPath;
-            $asset->createdAt = date('Y-m-d H:i:s');
+            $asset = new MediaAsset(
+                ownerId: (string) $owner->getId(),
+                path: $stored->path,
+                originalName: $stored->originalName,
+                mimeType: $stored->mimeType,
+                size: $stored->size,
+                sha256: $stored->hash,
+                width: $dimensions['width'] ?? null,
+                height: $dimensions['height'] ?? null,
+                thumbnailPath: $thumbnailPath,
+                createdAt: date('Y-m-d H:i:s'),
+            );
 
             $saved = $this->repository->save($asset);
             if (!$saved instanceof MediaAsset) {

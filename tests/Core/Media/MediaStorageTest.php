@@ -124,6 +124,9 @@ try {
         isset($metadata->columnToProperty['owner_id'], $metadata->columnToProperty['sha256']),
         'Media entity columns are missing from the mapping.',
     );
+    foreach ($metadata->columnToProperty as $property) {
+        expectMediaTest($property->isReadOnly(), 'Media entity properties must be readonly.');
+    }
 
     $router = new Router();
     $container = new Container($root);
