@@ -5,6 +5,7 @@ namespace Zara\Core\Files;
 
 use Zara\Core\Files\Interfaces\FileInterface;
 use Zara\Core\Files\Interfaces\FileManagerInterface;
+use Zara\Core\Files\Interfaces\UploadOriginCheckerInterface;
 use Zara\Core\Files\Exceptions\FileStorageException;
 use Zara\Core\Files\Exceptions\FileValidationException;
 use Zara\Core\Storage\DiskInterface;
@@ -38,6 +39,7 @@ class FileManager implements FileManagerInterface
      */
     public function __construct(
         private readonly DiskInterface $disk,
+        private readonly UploadOriginCheckerInterface $uploadOriginChecker,
         array $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'pdf'],
         int $maxSize = 5242880,
         ?array $mimeTypes = null,
@@ -104,7 +106,7 @@ class FileManager implements FileManagerInterface
         // Without this, we lose the guarantee move_uploaded_file() used to
         // give us for free: that tmpName really came from an HTTP upload,
         // not an arbitrary path.
-        if (!is_uploaded_file($file->getTmpName())) {
+        if (!$this->uploadOriginChecker->isUploaded($file->getTmpName())) {
             throw new FileValidationException(new FileValidationResult(
                 false,
                 ['The temporary file is not a valid HTTP upload.'],

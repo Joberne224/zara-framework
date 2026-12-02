@@ -9,6 +9,10 @@ use Psr\Log\NullLogger;
 use Zara\Container\Container;
 use Zara\Core\Config\Env;
 use Zara\Core\Error\ErrorHandler;
+use Zara\Core\Files\FileManager;
+use Zara\Core\Files\HttpUploadOriginChecker;
+use Zara\Core\Files\Interfaces\FileManagerInterface;
+use Zara\Core\Files\Interfaces\UploadOriginCheckerInterface;
 use Zara\View\Engine\TemplateEngine;
 use Zara\View\Engine\TemplateEngineConfig;
 
@@ -105,6 +109,18 @@ final class Application
 
             $container->define(TemplateEngineInterface::class, [
                 'callable' => TemplateEngine::class,
+                'scope'    => 'singleton',
+                'public'   => true,
+            ]);
+
+            $container->define(UploadOriginCheckerInterface::class, [
+                'callable' => HttpUploadOriginChecker::class,
+                'scope'    => 'singleton',
+                'public'   => true,
+            ]);
+
+            $container->define(FileManagerInterface::class, [
+                'callable' => FileManager::class,
                 'scope'    => 'singleton',
                 'public'   => true,
             ]);
