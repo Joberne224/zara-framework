@@ -15,7 +15,7 @@ use Zara\Core\Routing\Interfaces\RouterInterface;
  * Dispatches HTTP requests through global and route-specific middleware stacks.
  */
 final class Dispatcher implements DispatcherInterface
-{   
+{
     public function __construct(
         private readonly RouterInterface   $router,
         private readonly PipelineInterface $pipeline

@@ -31,15 +31,14 @@ final class HtmlDevRenderer implements RendererInterface
     {
         $class   = get_class($e);
         $message = htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        
+
         // --- MÉCANIQUE INTERNE TYPE JINJA2 ---
         // Si l'exception implémente TemplateExceptionInterface, on extrait la source brute (.zara.php ou .twig)
         // au lieu de montrer le fichier compilé et illisible stocké dans le cache.
         $isTemplateError = $e instanceof TemplateExceptionInterface;
         $badgeText = $isTemplateError ? 'Zara Framework — Template Error' : 'Zara Framework — Development';
-        
+
         if ($isTemplateError) {
-            /** @var TemplateExceptionInterface $e */
             $displayFile = $e->getTemplateFile();
             $displayLine = $e->getTemplateLine();
         } else {

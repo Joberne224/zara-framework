@@ -46,10 +46,15 @@ class TemplateEngine implements TemplateEngineInterface
         TemplateEngineConfig $config,
         ?IsolatedRenderer $isolatedRenderer = null
     ) {
-        
+
         $this->debug            = $config->debug;
         $this->logger           = $config->logger ?? new NullLogger();
-        $this->resolver         = new TemplateResolver($config->basePath, $config->cachePath, $config->allowedExtensions);
+        $this->resolver         = new TemplateResolver(
+            $config->basePath,
+            $config->cachePath,
+            $config->allowedExtensions,
+            $config->templateNamespaces,
+        );
         $this->cache            = new CacheManager($config->cachePath);
         $this->filters          = new FilterRegistry();
         $this->functions        = new FunctionRegistry(new \Zara\View\Asset\AssetResolver($config->projectRoot), $config->router, $config->baseUrl);
@@ -226,7 +231,7 @@ class TemplateEngine implements TemplateEngineInterface
         }
 
         $lines = file($cachePath);
-        
+
         for ($i = $cacheLine - 1; $i >= 0; $i--) {
             if (isset($lines[$i]) && preg_match('/\/\* LINE: (\d+) \*\//', $lines[$i], $matches)) {
                 return (int) $matches[1];

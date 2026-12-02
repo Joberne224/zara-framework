@@ -47,13 +47,7 @@ final class ConnectionManager implements ConnectionInterface, PdoProviderInterfa
         // DSN construction is MySQL-specific and therefore belongs here rather than
         // in DatabaseConfig, which stays driver-agnostic so it can be reused by
         // other DatabaseInterface implementations (e.g. a future PostgresDatabase).
-        $dsn = sprintf(
-            'mysql:host=%s;port=%d;dbname=%s;charset=%s',
-            $this->config->host,
-            $this->config->port,
-            $this->config->dbname,
-            $this->config->charset
-        );
+        $dsn = $this->buildDsn();
 
         // Merge rather than replace: a caller supplying one custom option (e.g. a
         // custom PDO::ATTR_TIMEOUT) must not silently lose ERRMODE_EXCEPTION and the
@@ -82,6 +76,16 @@ final class ConnectionManager implements ConnectionInterface, PdoProviderInterfa
         }
     }
 
+    private function buildDsn(): string
+    {
+        $dsn = sprintf('mysql:host=%s;port=%d;', $this->config->host, $this->config->port);
+        if ($this->config->dbname !== '') {
+            $dsn .= 'dbname=' . $this->config->dbname . ';';
+        }
+
+        return $dsn . 'charset=' . $this->config->charset;
+    }
+
     /**
      * Require encrypted, certificate-verified transport for non-local MySQL
      * connections. The CA is deployment-specific, so callers must provide it
@@ -95,6 +99,15 @@ final class ConnectionManager implements ConnectionInterface, PdoProviderInterfa
             \PDO::ATTR_EMULATE_PREPARES => false,
             \PDO::ATTR_STRINGIFY_FETCHES => false,
         ];
+
+        // rowCount() must report rows MATCHED, not rows changed (MySQL's default):
+        // an UPDATE writing identical values would otherwise look like "no such
+        // row" to the callers, unlike SQLite/PostgreSQL. Applied before the merge
+        // so DatabaseConfig::$options can still override it.
+        if (defined('PDO::MYSQL_ATTR_FOUND_ROWS')) {
+            $defaultOptions[constant('PDO::MYSQL_ATTR_FOUND_ROWS')] = true;
+        }
+
         $options = array_replace($defaultOptions, $this->config->options);
 
         if ($this->requiresTls()) {

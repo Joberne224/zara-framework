@@ -3,7 +3,12 @@ declare(strict_types=1);
 
 namespace Zara\Bootstrap;
 
+use Dotenv\Dotenv;
 use Psr\Log\LoggerInterface;
+use Zara\Config\ConfigModule;
+use Zara\Core\Routing\Interfaces\RouterInterface;
+use Zara\Studio\Migrations\MigrationsModule;
+use Zara\Studio\StudioModule;
 use Zara\View\Interfaces\TemplateEngineInterface;
 use Psr\Log\NullLogger;
 use Zara\Container\Container;
@@ -74,6 +79,7 @@ final class Application
                 ));
             }
 
+            Dotenv::createImmutable($projectRoot)->safeLoad();
             Env::init();
             $debug = Env::isDebug();
 
@@ -169,6 +175,23 @@ final class Application
             // Use the original PSR-3 logger so ErrorHandler can detect NullLogger
             // and retain its error_log() fallback.
             ErrorHandler::create(debug: $debug, logger: $appLogger, editor: 'vscode')->register();
+
+            // Framework-owned development tools install themselves: an
+            // application has nothing to wire and nothing to keep in sync.
+            // Resolving the router here is safe — a singleton instance created
+            // before the compiled container is swapped in is the one served
+            // afterwards (CompiledFactoryAdapter defers to existing instances).
+            if (Env::isDevelopment()) {
+                if ($container->has(RouterInterface::class)) {
+                    StudioModule::register($container, $debug);
+                    ConfigModule::register($container, $debug);
+                    MigrationsModule::register($container);
+                } else {
+                    $resilientLogger->warning(
+                        '[Zara Application] Studio was not registered because no RouterInterface service is configured.'
+                    );
+                }
+            }
 
             $this->container = $container;
             return $container;

@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Zara\Core;
@@ -9,6 +8,7 @@ use Zara\Container\Container;
 use Zara\Container\Compiler\Console\ContainerCompileCommand;
 use Zara\Container\Compiler\Console\ContainerClearCommand;
 use Zara\Container\Compiler\CompiledContainerWriter;
+use Zara\Core\Config\Env;
 use Zara\Core\Console\StubFileGenerator;
 use Zara\Core\Console\StubResolver;
 use Zara\Core\LiveServer\LiveServerCommand;
@@ -32,8 +32,12 @@ use Zara\Core\Console\Commands\{
     MigrateCommand,
     MigrateRollbackCommand,
     RouteListCommand,
+    RouteMatchCommand,
     RouteCacheCommand,
     RouteClearCommand,
+    StudioCheckCredentialCommand,
+    StudioCacheClearCommand,
+    StudioHashPasswordCommand,
 };
 
 final class Application extends ConsoleApplication
@@ -55,6 +59,7 @@ final class Application extends ConsoleApplication
         private readonly ?string $servicesYamlPath = null,
         private readonly ?string $compiledContainerPath = null,
         private readonly ?CacheInterface $cache = null,
+        private readonly ?string $migrationTable = null,
     ) {
         parent::__construct('Zara', '1.0.0');
 
@@ -73,13 +78,69 @@ final class Application extends ConsoleApplication
     {
         $this->addCommands([
             new ServeCommand($this->basePath),
-            new LiveServerCommand($this->basePath),
+            $this->makeLiveServerCommand(),
             ...$this->makeMakeCommands(),
             ...$this->makeRouteCommands(),
             ...$this->makeMigrationCommands(),
             ...$this->makeContainerCommands(),
             ...$this->makeCacheCommands(),
+            ...$this->makeStudioCommands(),
         ]);
+    }
+
+    /**
+     * Studio's own command line surface. Outside a development environment the
+     * tool does not exist, so neither does the way to configure its credential.
+     */
+    private function makeStudioCommands(): array
+    {
+        return Env::isDevelopment() ? [
+            new StudioHashPasswordCommand(),
+            new StudioCheckCredentialCommand($this->basePath),
+            new StudioCacheClearCommand($this->basePath),
+        ] : [];
+    }
+
+    private function makeLiveServerCommand(): LiveServerCommand
+    {
+        $host = LiveServerCommand::DEFAULT_HOST;
+        $appPort = LiveServerCommand::DEFAULT_APP_PORT;
+        $ssePort = LiveServerCommand::DEFAULT_SSE_PORT;
+
+        if ($this->container !== null) {
+            $parameters = $this->container->getParameterBag();
+
+            if ($parameters->has('live.server.host')) {
+                $configuredHost = $this->container->getParameter('live.server.host');
+                if (!is_string($configuredHost) || trim($configuredHost) === '') {
+                    throw new \LogicException('Parameter "live.server.host" must be a non-empty string.');
+                }
+                $host = $configuredHost;
+            }
+
+            if ($parameters->has('live.server.app_port')) {
+                $appPort = $this->configuredLiveServerPort('live.server.app_port');
+            }
+            if ($parameters->has('live.server.sse_port')) {
+                $ssePort = $this->configuredLiveServerPort('live.server.sse_port');
+            }
+        }
+
+        return new LiveServerCommand($this->basePath, $host, $appPort, $ssePort);
+    }
+
+    private function configuredLiveServerPort(string $parameter): int
+    {
+        $port = $this->container?->getParameter($parameter);
+
+        if (!is_int($port) || $port < 1 || $port > 65535) {
+            throw new \LogicException(sprintf(
+                'Parameter "%s" must be an integer between 1 and 65535.',
+                $parameter,
+            ));
+        }
+
+        return $port;
     }
 
     private function makeCacheCommands(): array
@@ -110,6 +171,7 @@ final class Application extends ConsoleApplication
 
         $commands = [
             new RouteListCommand($this->router),
+            new RouteMatchCommand($this->router),
             new RouteClearCommand($this->router),
         ];
 
@@ -132,13 +194,28 @@ final class Application extends ConsoleApplication
         // s'accorder sur le même namespace racine, sans le dupliquer.
         $migrationNamespace = $this->stubResolver->getAppRootNamespace() . '\\Database\\Migrations';
         $migrationsPath = rtrim($this->basePath, '/') . '/database/migrations';
+        $migrationTable = $this->migrationTable;
+        if ($migrationTable === null && $this->container !== null && $this->container->hasParameter('migrations')) {
+            $migrationConfig = $this->container->getParameter('migrations');
+            if (!is_array($migrationConfig)) {
+                throw new \LogicException('Container parameter "migrations" must be an array.');
+            }
+            $migrationTable = $migrationConfig['table'] ?? null;
+            if ($migrationTable !== null && !is_string($migrationTable)) {
+                throw new \LogicException('Container parameter "migrations.table" must be a string.');
+            }
+        }
 
         $runner = new MigrationRunner(
             db: $this->database,
             schema: $this->schema,
             scanner: new MigrationFileScanner($migrationsPath),
             resolver: new MigrationClassResolver($migrationNamespace, $migrationsPath),
-            repository: new MigrationRepository($this->database, $this->schema),
+            repository: new MigrationRepository(
+                $this->database,
+                $this->schema,
+                $migrationTable ?? MigrationRepository::DEFAULT_TABLE,
+            ),
             executor: new MigrationExecutor(),
         );
 

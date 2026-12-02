@@ -9,6 +9,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\ConfirmationQuestion;
+use Symfony\Component\Console\Helper\QuestionHelper;
 use Zara\Container\Compiler\CompiledContainerWriter;
 use Zara\Container\Exceptions\ContainerException;
 
@@ -36,6 +37,9 @@ final class ContainerClearCommand extends Command
     {
         if (!$input->getOption('force')) {
             $helper = $this->getHelper('question');
+            if (!$helper instanceof QuestionHelper) {
+                throw new \LogicException('The "question" helper is not available in this command.');
+            }
             $question = new ConfirmationQuestion(
                 'Do you really need to clear compiled file (Yes/No)? ',
                 false, // Default to No when the user simply presses Enter.

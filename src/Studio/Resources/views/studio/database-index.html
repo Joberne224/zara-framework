@@ -1,0 +1,236 @@
+{% extends 'layouts/studio' %}
+{% block title %}Databases · Studio{% endblock %}
+{% block crumb %} Databases{% endblock %}
+{% block status %}{% if isConnectedDatabase %}{{ selectedEngine }} active database{% else %}{{ selectedEngine }} server inventory{% endif %}{% endblock %}
+{% block body %}
+    <div class="database-heading">
+        <div>
+            <div class="studio-eyebrow">Database workspace</div>
+            <h1>Your databases</h1>
+            {% if isConnectedDatabase %}
+                <p>Metadata shown here comes from the active {{ selectedEngine }} connection.</p>
+            {% else %}
+                <p>Browse schemas, inspect tables, and manage your local data.</p>
+            {% endif %}
+        </div>
+        {% if isConnectedDatabase %}
+            <a class="btn btn-primary" href="{{ indexUrl }}">Open table browser</a>
+            {% if selectedEngine == 'PostgreSQL' %}
+                <a class="btn" href="{{ postgresInventoryUrl }}">PostgreSQL server inventory</a>
+                <a class="btn" href="{{ mysqlInventoryUrl }}">MySQL server inventory</a>
+            {% else %}
+                <a class="btn" href="{{ mysqlInventoryUrl }}">MySQL server inventory</a>
+            {% endif %}
+        {% else %}
+            <a class="btn btn-primary" href="{{ databaseCreateFormUrl }}"><span class="button-icon">＋</span>Create {{ selectedEngine }} database</a>
+            {% if selectedEngine == 'PostgreSQL' %}
+                <a class="btn" href="{{ mysqlInventoryUrl }}">MySQL server inventory</a>
+            {% else %}
+                <a class="btn" href="{{ postgresInventoryUrl }}">PostgreSQL server inventory</a>
+            {% endif %}
+            {% if connectedDatabaseUrl is not empty %}
+                <a class="btn" href="{{ connectedDatabaseUrl }}">Back to active {{ activeConnection.driver }} database</a>
+            {% endif %}
+        {% endif %}
+    </div>
+
+    {% if configurationError is not empty %}
+        <div class="flash is-error database-config" role="alert">{{ configurationError }}</div>
+        <section class="panel database-config">
+            <p>Configure the dedicated server account to list and create databases. Studio never falls back to the application's database credentials.</p>
+            <a class="btn" href="{{ databaseCreateFormUrl }}">View setup instructions</a>
+        </section>
+    {% endif %}
+    {% if pageError is not empty %}
+        <div class="flash is-error" role="alert">{{ pageError }}</div>
+    {% endif %}
+    {% if flashError is not empty %}
+        <div class="flash is-error" role="alert">{{ flashError }}</div>
+    {% endif %}
+    {% if flashSuccess is not empty %}
+        <div class="flash is-success" role="status">{{ flashSuccess }}</div>
+    {% endif %}
+
+    <section class="database-stats" aria-label="Database summary">
+        <div class="database-stat"><div><strong>{{ databaseCount }}</strong>{% if isConnectedDatabase %}<span>Active database</span>{% else %}<span>Available databases</span>{% endif %}</div></div>
+        <div class="database-stat"><div><strong>{{ tableCount }}</strong><span>Tables and views</span></div></div>
+        <div class="database-stat"><div><strong>{{ storageLabel }}</strong><span>Estimated storage</span></div></div>
+    </section>
+
+    <div class="database-layout">
+        <section class="database-panel">
+            <div class="database-panel-heading">
+                {% if isConnectedDatabase %}
+                    <h2>Active connection</h2>
+                {% else %}
+                    <h2>{{ selectedEngine }} server databases</h2>
+                {% endif %}
+                <span class="database-count">{{ databaseCount }} total</span>
+            </div>
+            {% if isConnectedDatabase is empty %}
+                <form method="get" action="{{ databaseSetupUrl }}" class="database-search">
+                    <span class="search-icon" aria-hidden="true">⌕</span>
+                    <input type="search" name="q" value="{{ searchQuery }}" placeholder="Search databases…" aria-label="Search databases">
+                    <button class="btn" type="submit">Search</button>
+                </form>
+            {% endif %}
+
+            {% if databaseRows is empty %}
+                {% if configurationError is not empty %}
+                    <p class="empty">Configure Studio's server connection to see accessible databases.</p>
+                {% elseif databaseCount == 0 %}
+                    <p class="empty">No user databases are visible to this server account yet. Create one to get started.</p>
+                {% else %}
+                    <p class="empty">No databases match this search.</p>
+                {% endif %}
+            {% else %}
+                <div class="database-items">
+                    {% for database in databaseRows %}
+                        {% if database.manageable %}
+                            <a class="database-item {% if database.selected %}is-selected{% endif %}" href="{{ database.url }}" aria-current="{% if database.selected %}page{% else %}false{% endif %}">
+                        {% else %}
+                            <div class="database-item is-unavailable">
+                        {% endif %}
+                            <span class="database-symbol">▤</span>
+                            <span class="database-item-copy">
+                                <span class="database-item-name">{{ database.name }}</span>
+                                {% if isConnectedDatabase %}
+                                    <span class="database-item-meta">{{ database.engine }} · {{ database.tableCount }} tables · active connection</span>
+                                {% else %}
+                                    <span class="database-item-meta">{{ database.engine }} · {{ database.tableCount }} tables · {{ database.storageLabel }}</span>
+                                {% endif %}
+                            </span>
+                            {% if database.manageable %}
+                                <span class="database-item-arrow" aria-hidden="true">›</span>
+                            {% else %}
+                                <span class="badge badge-readonly">unsupported name</span>
+                            {% endif %}
+                        {% if database.manageable %}
+                            </a>
+                        {% else %}
+                            </div>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+            {% endif %}
+            {% if isConnectedDatabase %}
+                <p class="database-footnote">This page reflects the single database connected for this Studio session. Other sessions can connect to a different engine independently.</p>
+            {% else %}
+                <p class="database-footnote">System databases are hidden. Storage values are estimates reported by the {{ selectedEngine }} server; table counts are unavailable for unconnected databases.</p>
+            {% endif %}
+        </section>
+
+        <section class="database-panel database-detail">
+            {% if selectedDatabase is not empty %}
+                <div class="database-detail-title">
+                    <div class="database-detail-name">
+                        <span class="database-symbol database-symbol-large">▤</span>
+                        <div>
+                            <h2>{{ selectedDatabase }}</h2>
+                            <p>Database overview and schema details</p>
+                        </div>
+                    </div>
+                    {% if isConnectedDatabase %}
+                        <span class="database-status"><span class="studio-connection-dot"></span>Active connection</span>
+                    {% else %}
+                        <span class="database-status"><span class="studio-connection-dot"></span>{{ selectedEngine }} server database</span>
+                    {% endif %}
+                </div>
+                <div class="database-meta">
+                    <span class="chip"><b>Engine</b> {{ selectedEngine }}</span>
+                    {% if selectedCharset is not empty %}<span class="chip"><b>{{ selectedCharsetLabel }}</b> {{ selectedCharset }}</span>{% endif %}
+                    {% if selectedCollation is not empty %}<span class="chip"><b>Collation</b> {{ selectedCollation }}</span>{% endif %}
+                    <span class="chip"><b>Size</b> {{ selectedStorageLabel }}</span>
+                </div>
+
+                <div class="database-table-heading">
+                    {% if isConnectedDatabase %}
+                        <h3>Tables</h3>
+                    {% else %}
+                        <h3>Tables &amp; views</h3>
+                    {% endif %}
+                    {% if isConnectedDatabase %}
+                        <a class="text-link" href="{{ indexUrl }}">Open table browser <span aria-hidden="true">↗</span></a>
+                    {% else %}
+                        <a class="text-link" href="{{ connectionsUrl }}">Connect in Studio <span aria-hidden="true">↗</span></a>
+                    {% endif %}
+                </div>
+                <div class="database-tables">
+                    {% if tableRows is empty %}
+                        <div class="database-empty">
+                            <span class="database-empty-icon">▦</span>
+                            <strong>No tables yet</strong>
+                            {% if isConnectedDatabase %}
+                                <p>This database is connected. Create and manage tables and columns through the schema editor.</p>
+                                <a class="btn btn-primary" href="{{ createTableUrl }}">Create table</a>
+                                <a class="btn" href="{{ indexUrl }}">Open table browser</a>
+                            {% else %}
+                                <p>Connect to this database in Studio to browse or create tables.</p>
+                                <a class="btn" href="{{ connectionsUrl }}">Configure connection</a>
+                            {% endif %}
+                        </div>
+                    {% else %}
+                        <table>
+                            {% if isConnectedDatabase %}
+                                <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Columns</th></tr></thead>
+                            {% else %}
+                                <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Engine</th><th scope="col">Storage</th></tr></thead>
+                            {% endif %}
+                            <tbody>
+                                {% for table in tableRows %}
+                                    <tr>
+                                        <td><span class="table-name"><span aria-hidden="true">▤</span>{{ table.name }}</span></td>
+                                        <td><span class="type-pill">{{ table.type }}</span></td>
+                                        {% if isConnectedDatabase %}
+                                            <td>{{ table.columnCount }}</td>
+                                        {% else %}
+                                            <td>{{ table.engine }}</td>
+                                            <td>{{ table.storageLabel }}</td>
+                                        {% endif %}
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    {% endif %}
+                </div>
+                {% if isConnectedDatabase and selectedEngine == 'PostgreSQL' %}
+                    <div class="database-danger">
+                        <div><strong>PostgreSQL server actions</strong><p>Create databases with a separate development admin account. Table and column changes use the active connection and its permissions.</p></div>
+                        <a class="btn" href="{{ databaseCreateFormUrl }}">Create database</a>
+                        <a class="btn" href="{{ createTableUrl }}">Create table</a>
+                        <a class="btn" href="{{ connectionsUrl }}">Change connection</a>
+                    </div>
+                {% elseif isConnectedDatabase %}
+                    <div class="database-danger">
+                        <div><strong>Connection-scoped actions</strong><p>Create and alter tables through the active connection and schema editor. Database creation requires the separate server administrator.</p></div>
+                        <a class="btn" href="{{ connectionsUrl }}">Change connection</a>
+                    </div>
+                {% elseif selectedIsProtectedDatabase %}
+                    <div class="database-danger">
+                        <div><strong>Protected database</strong><p>The application database and the database currently connected in this Studio session cannot be deleted.</p></div>
+                        <span class="badge badge-readonly">Protected</span>
+                    </div>
+                {% else %}
+                    <form method="post" action="{{ databaseDropUrl }}" class="database-danger">
+                        <div class="database-danger-copy">
+                            <strong>Delete this database</strong>
+                            <p>Permanently remove this database and all its data.</p>
+                            <label for="database-drop-confirmation">Type <b>{{ selectedDatabase }}</b> to confirm</label>
+                            <input id="database-drop-confirmation" name="confirmation" type="text" autocomplete="off" required>
+                        </div>
+                        <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                        <input type="hidden" name="name" value="{{ selectedDatabase }}">
+                        <input type="hidden" name="source" value="{{ databaseSource }}">
+                        <button class="btn btn-danger" type="submit">Delete database</button>
+                    </form>
+                {% endif %}
+            {% else %}
+                <div class="database-detail-placeholder">
+                    <span class="database-empty-icon">▤</span>
+                    <h2>Choose a database</h2>
+                    <p>Select a database to inspect its schema and tables.</p>
+                </div>
+            {% endif %}
+        </section>
+    </div>
+{% endblock %}

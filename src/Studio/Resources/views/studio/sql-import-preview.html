@@ -1,0 +1,59 @@
+{% extends 'layouts/studio' %}
+{% block title %}SQL import preview · {{ tableName }} · Studio{% endblock %}
+{% block crumb %} {{ tableName }} / SQL import preview{% endblock %}
+{% block status %}{{ sqlStatementCount }} SQL statement(s) · {{ sqlByteCount }} bytes{% endblock %}
+{% block body %}
+    <div class="database-heading">
+        <div>
+            <div class="studio-eyebrow">Review before execution</div>
+            <h1>SQL script preview</h1>
+            <p>{{ sqlSource }} · {{ sqlByteCount }} bytes · {{ sqlStatementCount }} statement(s) · active database: <strong>{{ activeConnection.database }}</strong></p>
+        </div>
+    </div>
+
+    <div class="panel import-preview-note">
+        <strong>No SQL has been executed yet.</strong>
+        <span>Statements will run in order inside a transaction. Some database engines implicitly commit schema changes, so DDL statements may not be fully reversible.</span>
+    </div>
+
+    {% if sqlRequiresPermission %}
+        <div class="import-notices" role="alert">
+            <strong>This script can modify existing data or database structures.</strong>
+            {% if sqlPermissionGranted %}
+                <p>Destructive SQL is enabled for this development environment. Review every statement and explicitly confirm below.</p>
+            {% else %}
+                <p>Execution is blocked. Set <code>STUDIO_ALLOW_DESTRUCTIVE_SQL=true</code> in the development environment to allow these operations.</p>
+            {% endif %}
+        </div>
+    {% endif %}
+
+    <section class="panel sql-import-statements">
+        <h2>Statements to execute</h2>
+        <ol>
+            {% for statement in sqlStatements %}
+                <li>
+                    <div class="sql-import-statement-heading"><strong>{{ statement.type }}</strong>{% if statement.requiresPermission %}<span class="badge badge-readonly">requires destructive SQL permission</span>{% endif %}</div>
+                    <pre>{{ statement.preview }}</pre>
+                </li>
+            {% endfor %}
+        </ol>
+    </section>
+
+    <form class="toolbar import-confirm" method="post" action="{{ importAction }}" data-studio-confirm data-confirm-title="Run this SQL script?" data-confirm-message="{{ sqlStatementCount }} statement(s) will run against {{ activeConnection.database }}. Review the script carefully before continuing." data-confirm-label="Run SQL script" data-confirm-danger>
+        <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+        <input type="hidden" name="stage" value="import">
+        <input type="hidden" name="preview_id" value="{{ sqlPreviewId }}">
+        {% if sqlRequiresPermission %}
+            {% if sqlPermissionGranted %}
+                <label class="sql-import-risk"><input type="checkbox" name="confirm_risks" value="yes" required> I understand this script may modify or remove data or database structures.</label>
+                <button class="btn btn-danger" type="submit">Run SQL script</button>
+            {% else %}
+                <button class="btn btn-danger" type="submit" disabled>SQL execution is disabled</button>
+            {% endif %}
+        {% else %}
+            <button class="btn btn-danger" type="submit">Run SQL script</button>
+        {% endif %}
+        <a class="btn" href="{{ cancelUrl }}">Cancel</a>
+        <span class="field-hint">This preview expires after 10 minutes. A failed transaction is rolled back where supported.</span>
+    </form>
+{% endblock %}

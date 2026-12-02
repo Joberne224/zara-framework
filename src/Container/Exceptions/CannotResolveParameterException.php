@@ -27,7 +27,7 @@ namespace Zara\Container\Exceptions;
  * @see \App\Container\Container::has()
  * @see \App\Container\Container::set()
  */
-class CannotResolveParameterException extends \Exception 
+class CannotResolveParameterException extends \Exception
 {
     // TODO: Implement custom logic if needed
 }

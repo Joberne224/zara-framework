@@ -11,7 +11,7 @@ use Zara\Core\Http\Interfaces\SessionInterface;
 final class RequestPanel implements PanelInterface
 {
     public function __construct(
-        private readonly RequestInterface $request, 
+        private readonly RequestInterface $request,
         private SessionInterface $session,
     ) {}
 

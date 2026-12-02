@@ -10,20 +10,20 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
 /**
- * Surveille les fichiers en comparant leurs mtime à chaque tick.
- * Lorsqu'un changement est détecté, met à jour le ChangeSignal
- * et appelle le callback $onChange (optionnel) avec le chemin du fichier modifié.
+ * Checks file contents on each tick.
+ * When a change is detected, updates ChangeSignal and optionally calls
+ * the $onChange callback with the changed file's path.
  *
- * Tourne dans le processus principal de LiveServerCommand,
- * en boucle bloquante — c'est intentionnel.
+ * Runs in LiveServerCommand's main process in an intentionally blocking loop.
  */
 final class FileWatcher
 {
-    /** @var array<string, int> mtime par chemin absolu, snapshot du tick précédent */
-    private array $previousMtimes = [];
+    /** @var array<string, string> content fingerprint per absolute path */
+    private array $previousFingerprints = [];
+    private bool $hasInitialScan = false;
 
     /**
-     * @param Closure(string): void|null $onChange  Appelé avec le chemin absolu du fichier modifié
+     * @param Closure(string): void|null $onChange Called with the changed file's absolute path
      */
     public function __construct(
         private readonly WatchConfig  $config,
@@ -41,30 +41,31 @@ final class FileWatcher
 
     private function tick(): void
     {
-        clearstatcache(); // <-- CORRECTION : Force le rafraîchissement du cache des statuts de fichiers
+        clearstatcache();
 
-        [$currentMtimes, $changedFile, $changedType] = $this->scan();
+        [$currentFingerprints, $changedFile, $changedType] = $this->scan();
 
-        $isFirstRun = empty($this->previousMtimes);
+        $isFirstRun = !$this->hasInitialScan;
 
-        if (!$isFirstRun && $currentMtimes !== $this->previousMtimes) {
+        if (!$isFirstRun && $currentFingerprints !== $this->previousFingerprints) {
             $this->signal->touch($changedType);
             if ($this->onChange !== null && $changedFile !== null) {
                 ($this->onChange)($changedFile);
             }
         }
 
-        $this->previousMtimes = $currentMtimes;
+        $this->previousFingerprints = $currentFingerprints;
+        $this->hasInitialScan = true;
     }
 
     /**
-     * @return array{array<string,int>, string|null, string}  [mtimes, changedFile, type]
+     * @return array{array<string,string>, string|null, string}  [fingerprints, changedFile, type]
      */
     private function scan(): array
     {
-        $mtimes      = [];
+        $fingerprints = [];
         $changedFile = null;
-        $changedType = 'full';
+        $changedType = 'css';
 
         foreach ($this->config->watchedPaths as $watchedPath) {
             $iterator = new RecursiveIteratorIterator(
@@ -83,24 +84,45 @@ final class FileWatcher
                 }
 
                 $pathname = $file->getPathname();
-                $mtime    = $file->getMTime();
+                $fingerprint = hash_file('sha256', $pathname);
+                if ($fingerprint === false) {
+                    if (!is_file($pathname)) {
+                        continue;
+                    }
 
-                // Premier fichier dont le mtime a changé → qualifie le type de reload
-                if (
-                    $changedFile === null
-                    && isset($this->previousMtimes[$pathname])
-                    && $this->previousMtimes[$pathname] !== $mtime
-                ) {
-                    $changedFile = $pathname;
-                    $changedType = ($ext === 'css') ? 'css' : 'full';
+                    throw new \RuntimeException("Unable to read watched file: {$pathname}");
                 }
 
-                $mtimes[$pathname] = $mtime;
+                if (
+                    ($this->hasInitialScan && !isset($this->previousFingerprints[$pathname]))
+                    || (
+                        isset($this->previousFingerprints[$pathname])
+                        && $this->previousFingerprints[$pathname] !== $fingerprint
+                    )
+                ) {
+                    $changedFile ??= $pathname;
+                    if ($ext !== 'css') {
+                        $changedType = 'full';
+                    }
+                }
+
+                $fingerprints[$pathname] = $fingerprint;
             }
         }
 
-        ksort($mtimes);
+        foreach ($this->previousFingerprints as $pathname => $_fingerprint) {
+            if (isset($fingerprints[$pathname])) {
+                continue;
+            }
 
-        return [$mtimes, $changedFile, $changedType];
+            $changedFile ??= $pathname;
+            if (strtolower(pathinfo($pathname, PATHINFO_EXTENSION)) !== 'css') {
+                $changedType = 'full';
+            }
+        }
+
+        ksort($fingerprints);
+
+        return [$fingerprints, $changedFile, $changedType];
     }
 }

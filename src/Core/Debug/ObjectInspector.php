@@ -41,8 +41,7 @@ final class ObjectInspector
     {
         $reflection = new \ReflectionObject($object);
 
-        return method_exists($reflection, 'isUninitializedLazyObject')
-            && $reflection->isUninitializedLazyObject($object);
+        return $reflection->isUninitializedLazyObject($object);
     }
 
     /**

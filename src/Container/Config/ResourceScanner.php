@@ -66,7 +66,7 @@ final class ResourceScanner
             $relativePath = substr($realPath, strlen($baseDir));
             $relativePath = ltrim(str_replace('\\', '/', $relativePath), '/');
             $classWithoutExt = preg_replace('/\.php$/', '', $relativePath);
-            
+
             if ($classWithoutExt === null) {
                 continue;
             }
@@ -78,7 +78,7 @@ final class ResourceScanner
             }
 
             $ref = new ReflectionClass($fqcn);
-            
+
             // Ignore interfaces, traits, abstract classes, and enums.
             if (!$ref->isInstantiable()) {
                 continue;

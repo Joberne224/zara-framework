@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Zara\Core\LiveServer;
 
 /**
- * Injecte le snippet JS de live reload juste avant </body>.
+ * Injects the live reload JavaScript snippet just before </body>.
  *
- * Le JS se connecte au serveur SSE (port dédié) et réagit aux événements :
- *   - 'reload' + data 'css'  → recharge uniquement les <link rel="stylesheet">
- *   - 'reload' + data 'full' → recharge toute la page
- *   - 'ping'                 → keepalive ignoré côté JS
+ * The script connects to the dedicated SSE server and handles these events:
+ *   - 'reload' + data 'css'  → reloads stylesheets only
+ *   - 'reload' + data 'full' → reloads the entire page
+ *   - 'ping'                 → ignored keepalive event
  */
 final class LiveReloadInjector
 {
@@ -30,17 +30,35 @@ final class LiveReloadInjector
 
     private function buildScript(): string
     {
-        $url = "http://{$this->host}:{$this->ssePort}";
+        $host = getenv('ZARA_LIVE_SERVER_HOST');
+        $host = is_string($host) && $host !== '' ? $host : $this->host;
 
-        // JS minimaliste, sans dépendance. Aucun bundler requis.
+        $port = filter_var(
+            getenv('ZARA_LIVE_SERVER_SSE_PORT'),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1, 'max_range' => 65535]],
+        );
+        $port = $port === false ? $this->ssePort : $port;
+
+        if (str_contains($host, ':') && !str_starts_with($host, '[')) {
+            $host = '[' . $host . ']';
+        }
+
+        $url = sprintf('http://%s:%d', $host, $port);
+        $urlLiteral = json_encode(
+            $url,
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
+        );
+
+        // Minimal JavaScript with no dependencies or bundler required.
         return <<<HTML
             <script>(function () {
-                var es = new EventSource('{$url}');
+                var es = new EventSource({$urlLiteral});
 
                 es.addEventListener('reload', function (e) {
                     if (e.data === 'css') {
-                        // Rechargement CSS sans flash de page : on incrémente un paramètre
-                        // de cache-busting sur chaque feuille de style.
+                        // Reload CSS without a page flash by adding a cache-busting
+                        // parameter to each stylesheet.
                         document.querySelectorAll('link[rel="stylesheet"]').forEach(function (link) {
                             var u = new URL(link.href);
                             u.searchParams.set('_z', Date.now());
@@ -55,7 +73,7 @@ final class LiveReloadInjector
                     console.debug('[Zara] Live reload : reconnexion...');
               };
 
-            console.debug('[Zara] Live reload connecté sur {$url}');
+            console.debug('[Zara] Live reload connected to ' + {$urlLiteral});
         }());</script>
         HTML;
     }

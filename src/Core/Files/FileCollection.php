@@ -80,7 +80,7 @@ class FileCollection implements FileCollectionInterface
 
     public function getIterator(): ArrayIterator
     {
-        // Pour conserver la rétrocompatibilité, on aplatit l'itérateur si nécessaire, 
+        // Pour conserver la rétrocompatibilité, on aplatit l'itérateur si nécessaire,
         // ou on fournit la liste directe du premier niveau.
         return new ArrayIterator($this->files);
     }

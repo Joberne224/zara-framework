@@ -83,7 +83,7 @@ final class ServiceRegistry
     {
         $this->assertNotReserved($id);
         $this->assertNotAlias($id);
-        
+
         if (is_array($callable) && (isset($callable['callable']) || isset($callable['class']))) {
             throw new ContainerException(
                 "Container Error: '$id' looks like you passed a full definition array to bind(). " .
@@ -94,8 +94,8 @@ final class ServiceRegistry
         if (!in_array($scope, ['singleton', 'prototype'], true)) {
             throw new ContainerException("Container Error: Invalid scope '$scope'. Must be 'singleton' or 'prototype'.");
         }
-        
-        if (!is_string($callable) && !is_callable($callable) && !(is_array($callable) && count($callable) === 2)) {
+
+        if (!is_string($callable) && !is_callable($callable) && count($callable) !== 2) {
             throw new ContainerException("Container Error: Callable for service '$id' must be a class name, callable, or ['@service','method'].");
         }
 
@@ -268,7 +268,7 @@ final class ServiceRegistry
         return $this->tagIndex->getTagged($tag);
     }
 
-    
+
     /**
      * Resolves any alias, then reads the 'public' flag from the real
      * definition. A class autowired on demand without a YAML entry (the
@@ -338,7 +338,7 @@ final class ServiceRegistry
         if ($this->isStrictMode() || $this->hasDefinition($id) || $this->isAlias($id)) {
             return;
         }
-      
+
         $this->assertNotReserved($id);
 
         if (class_exists($id)) {

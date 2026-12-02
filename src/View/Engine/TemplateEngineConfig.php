@@ -23,5 +23,7 @@ final class TemplateEngineConfig
         public readonly bool             $debug = false,
         public readonly ?LoggerInterface $logger = null,
         public readonly bool             $restrictTemplateMethodCalls = true,
+        /** @var array<string, string> Namespace => package template directory. */
+        public readonly array            $templateNamespaces = [],
     ) {}
 }

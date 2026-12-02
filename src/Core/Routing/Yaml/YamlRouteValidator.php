@@ -39,6 +39,10 @@ final class YamlRouteValidator
             $this->assertString($definition['namespace'], 'namespace', $context);
         }
 
+        if (isset($definition['name'])) {
+            $this->assertString($definition['name'], 'name', $context);
+        }
+
         if (!empty($definition['middlewares'])) {
             $this->validateMiddlewares($definition['middlewares'], $context);
         }
@@ -151,6 +155,10 @@ final class YamlRouteValidator
         }
     }
 
+    /**
+     * @param array<string, mixed> $definition
+     * @param list<string> $keys
+     */
     private function assertRequiredKeys(array $definition, array $keys, string $context): void
     {
         foreach ($keys as $key) {

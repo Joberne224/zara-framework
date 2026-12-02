@@ -1,0 +1,39 @@
+{% extends 'layouts/studio' %}
+{% block title %}Data Browser · Studio{% endblock %}
+{% block status %}{{ dialect }} · {{ tableCount }} tables{% endblock %}
+{% block body %}
+    <div class="database-heading">
+        <div>
+            <span class="studio-eyebrow">Data Browser</span>
+            <h1>Choose a table</h1>
+            <p>Select a table to search, filter, sort and edit its records.</p>
+        </div>
+        <span class="badge">{{ tableCount }} tables</span>
+    </div>
+
+    {% if databaseUnavailable %}
+        <div class="panel">
+            <h2>No active database connection</h2>
+            <p>Connect a database to browse its records.</p>
+            <a class="btn btn-primary" href="{{ connectionsUrl }}">Configure connection</a>
+        </div>
+    {% elseif tables is empty %}
+        <div class="panel">
+            <h2>No tables found</h2>
+            <p>This database does not contain any tables to browse.</p>
+        </div>
+    {% else %}
+        <table class="grid">
+            <thead><tr><th>Table</th><th>Columns</th><th>Action</th></tr></thead>
+            <tbody>
+            {% for table in tables %}
+                <tr>
+                    <td class="key">{{ table.name }}</td>
+                    <td>{{ table.columns }}</td>
+                    <td><a class="btn btn-small" href="{{ table.href }}">Browse records</a></td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+{% endblock %}

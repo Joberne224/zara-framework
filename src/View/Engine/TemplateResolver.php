@@ -16,6 +16,12 @@ final class TemplateResolver
     private string        $cachePath;
     public readonly array $allowedExtensions;
 
+    /** @var array<string, string> */
+    private array $namespacePaths = [];
+
+    /** @var array<string, array{root: string, relative: string, namespace: ?string}> */
+    private array $resolvedTemplateMeta = [];
+
     /**
      * In-memory cache mapping a raw template name to its resolved canonical
      * path, so repeated {% include %}/{% extends %} of the same template
@@ -28,19 +34,34 @@ final class TemplateResolver
     public function __construct(
         string $basePath,
         string $cachePath,
-        array $allowedExtensions = ['zara.php', 'html', 'php', 'phtml']
+        array $allowedExtensions = ['zara.php', 'html', 'php', 'phtml'],
+        array $templateNamespaces = [],
     ) {
         $realBase = realpath($basePath);
-        $this->basePath = $realBase !== false 
-            ? rtrim($realBase, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR 
+        $this->basePath = $realBase !== false
+            ? rtrim($realBase, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR
             : rtrim($basePath, '/\\') . DIRECTORY_SEPARATOR;
 
         $realCache = realpath($cachePath);
-        $this->cachePath = $realCache !== false 
-            ? rtrim($realCache, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR 
+        $this->cachePath = $realCache !== false
+            ? rtrim($realCache, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR
             : rtrim($cachePath, '/\\') . DIRECTORY_SEPARATOR;
 
         $this->allowedExtensions = $allowedExtensions;
+
+        foreach ($templateNamespaces as $namespace => $path) {
+            if (!is_string($namespace) || preg_match('/^[a-z][a-z0-9_-]*$/D', $namespace) !== 1) {
+                throw new InvalidArgumentException('Template namespace names must start with a lowercase letter and contain only lowercase letters, digits, hyphens or underscores.');
+            }
+            if (!is_string($path) || trim($path) === '' || !is_dir($path)) {
+                throw new InvalidArgumentException(sprintf('Template namespace "%s" must point to an existing directory.', $namespace));
+            }
+            $realPath = realpath($path);
+            if ($realPath === false) {
+                throw new InvalidArgumentException(sprintf('Unable to resolve template namespace "%s".', $namespace));
+            }
+            $this->namespacePaths[$namespace] = rtrim($realPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        }
 
         $this->ensureDirectoryExists($this->cachePath);
     }
@@ -68,7 +89,7 @@ final class TemplateResolver
             throw new InvalidArgumentException("Stream wrappers are not allowed in template paths.");
         }
 
-        $normalized = ltrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $template), DIRECTORY_SEPARATOR);
+        [$root, $normalized, $namespace] = $this->resolveRootAndRelativePath($template);
         $extension = pathinfo($normalized, PATHINFO_EXTENSION);
 
         if (empty($extension)) {
@@ -76,13 +97,18 @@ final class TemplateResolver
             foreach ($this->allowedExtensions as $ext) {
                 $extClean = ltrim($ext, '.');
                 $candidateRelative = $normalized . '.' . $extClean;
-                $candidateFull = $this->basePath . $candidateRelative;
+                $candidateFull = $root . $candidateRelative;
                 $canonicalPath = $this->canonicalize($candidateFull);
 
-                $this->assertWithinBase($canonicalPath, $this->basePath, $template);
+                $this->assertWithinBase($canonicalPath, $root, $template);
 
                 // Return the path as soon as a matching file is found.
                 if (file_exists($canonicalPath) && !is_dir($canonicalPath)) {
+                    $this->resolvedTemplateMeta[$template] = [
+                        'root' => $root,
+                        'relative' => $candidateRelative,
+                        'namespace' => $namespace,
+                    ];
                     return $this->resolvedPathCache[$template] = $canonicalPath;
                 }
             }
@@ -108,10 +134,16 @@ final class TemplateResolver
             $relativePath = $normalized;
         }
 
-        $fullPath = $this->basePath . $relativePath;
+        $fullPath = $root . $relativePath;
         $canonicalPath = $this->canonicalize($fullPath);
 
-        $this->assertWithinBase($canonicalPath, $this->basePath, $template);
+        $this->assertWithinBase($canonicalPath, $root, $template);
+
+        $this->resolvedTemplateMeta[$template] = [
+            'root' => $root,
+            'relative' => $relativePath,
+            'namespace' => $namespace,
+        ];
 
         return $this->resolvedPathCache[$template] = $canonicalPath;
     }
@@ -131,8 +163,12 @@ final class TemplateResolver
         }
 
         $sourcePath = $this->resolveTemplatePath($template);
-        $relativeSourcePath = substr($sourcePath, strlen($this->basePath));
-        $fullCacheDir = $this->cachePath . dirname($relativeSourcePath);
+        $meta = $this->resolvedTemplateMeta[$template];
+        $relativeSourcePath = $meta['relative'];
+        $cacheRelativePath = $meta['namespace'] === null
+            ? $relativeSourcePath
+            : '@' . $meta['namespace'] . DIRECTORY_SEPARATOR . $relativeSourcePath;
+        $fullCacheDir = $this->cachePath . dirname($cacheRelativePath);
         $canonicalCacheDir = $this->canonicalize($fullCacheDir);
 
         $this->assertWithinBase($canonicalCacheDir, $this->cachePath, $template, allowExactBase: true);
@@ -141,9 +177,36 @@ final class TemplateResolver
 
         // Keep the source extension in the cache key. `page.html` and
         // `page.php` are distinct templates and must never share compiled code.
-        $filename = basename($relativeSourcePath) . '.php';
+        $filename = basename($sourcePath) . '.php';
 
         return $canonicalCacheDir . DIRECTORY_SEPARATOR . $filename;
+    }
+
+    /** @return array{string, string, ?string} */
+    private function resolveRootAndRelativePath(string $template): array
+    {
+        $root = $this->basePath;
+        $namespace = null;
+        $relative = $template;
+
+        if (str_starts_with($template, '@')) {
+            if (preg_match('#^@([a-z][a-z0-9_-]*)/(.+)$#D', $template, $matches) !== 1) {
+                throw new InvalidArgumentException(sprintf('Invalid namespaced template name "%s".', $template));
+            }
+            $namespace = $matches[1];
+            if (!isset($this->namespacePaths[$namespace])) {
+                throw new InvalidArgumentException(sprintf('Template namespace "%s" is not registered.', $namespace));
+            }
+            $root = $this->namespacePaths[$namespace];
+            $relative = $matches[2];
+        }
+
+        $relative = ltrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $relative), DIRECTORY_SEPARATOR);
+        if ($relative === '' || str_contains($relative, "\0")) {
+            throw new InvalidArgumentException('Template path must not be empty or contain null bytes.');
+        }
+
+        return [$root, $relative, $namespace];
     }
 
     /**
@@ -151,7 +214,7 @@ final class TemplateResolver
      */
     private function canonicalize(string $path): string
     {
-        $parts = array_filter(explode(DIRECTORY_SEPARATOR, $path), 'strlen');
+        $parts = array_filter(explode(DIRECTORY_SEPARATOR, $path), static fn(string $part): bool => $part !== '');
         $segments = [];
 
         foreach ($parts as $part) {

@@ -33,7 +33,15 @@ class ParameterBag
     public function getBoolean(string $key, bool $default = false): bool
     {
         $value = $this->get($key, $default);
-        return is_bool($value) ? $value : (bool) filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? $default;
+        if (is_bool($value)) {
+            return $value;
+        }
+        if (!is_scalar($value)) {
+            return $default;
+        }
+        $filtered = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+
+        return $filtered ?? $default;
     }
 
     public function getArray(string $key, array $default = []): array

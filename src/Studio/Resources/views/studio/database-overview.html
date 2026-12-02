@@ -1,0 +1,44 @@
+{% extends 'layouts/studio' %}
+{% block title %}Database overview · Studio{% endblock %}
+{% block status %}Database overview{% endblock %}
+{% block body %}
+<section class="panel">
+    <div class="toolbar" style="justify-content:space-between">
+        <div><h2>Database connections</h2><p>One connection profile is active per Studio session. Supported drivers: MySQL, PostgreSQL and SQLite.</p></div>
+        <div class="toolbar">
+            <a class="btn" href="{{ indexUrl }}">Refresh</a>
+            <a class="btn" href="{{ connectionsUrl }}">Connection properties</a>
+            {% if connected %}<a class="btn btn-primary" href="{{ tablesUrl }}">Open database</a>{% else %}<a class="btn btn-primary" href="{{ connectionsUrl }}">Configure connection</a>{% endif %}
+        </div>
+    </div>
+    {% if profile is empty %}
+        <p>No database connection is configured for this session.</p>
+    {% else %}
+        <div class="panel" style="margin-top:12px">
+            <div class="toolbar" style="justify-content:space-between">
+                <h2>{{ profile.driver|upper }} · {{ profile.database }}</h2>
+                <span class="badge {% if connected %}badge-editable{% else %}badge-readonly{% endif %}">{{ connectionStatus }}</span>
+            </div>
+            <div class="overview-grid">
+                <div><span>Database system</span><strong>{{ profile.driver|upper }}</strong></div>
+                <div><span>Active database</span><strong>{{ profile.database }}</strong></div>
+                <div><span>Tables</span><strong>{{ tableCount }}</strong></div>
+                <div><span>Views</span><strong>{{ viewCount }}</strong></div>
+                <div><span>Approximate size</span><strong>{{ databaseSize }}</strong></div>
+                <div><span>Connections available</span><strong>1 active session profile</strong></div>
+                <div><span>Last successful check</span><strong>{{ lastVerified }}</strong></div>
+                {% if profile.driver != 'sqlite' %}<div><span>Server</span><strong>{{ profile.host }}:{{ profile.port }}</strong></div>{% endif %}
+            </div>
+            <form method="post" action="{{ testConnectionUrl }}" style="margin-top:14px">
+                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <button class="btn" type="submit">Test connection</button>
+            </form>
+        </div>
+    {% endif %}
+</section>
+<style>
+.overview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.overview-grid>div{display:grid;gap:4px;padding:12px;background:var(--panel-2);border:1px solid var(--line);border-radius:7px;min-width:0}
+.overview-grid span{color:var(--muted);font-size:12px}.overview-grid strong{overflow-wrap:anywhere;font-size:15px}
+</style>
+{% endblock %}

@@ -195,6 +195,8 @@ final class SqliteCache implements
             return true;
         }
 
+        $pdo = null;
+
         try {
             $pdo = $this->pdo();
             $pdo->beginTransaction();
@@ -209,13 +211,13 @@ final class SqliteCache implements
             $pdo->commit();
             return true;
         } catch (\PDOException) {
-            if (isset($pdo) && $pdo->inTransaction()) {
+            if ($pdo?->inTransaction()) {
                 $pdo->rollBack();
             }
 
             return false;
         } catch (\Throwable $exception) {
-            if (isset($pdo) && $pdo->inTransaction()) {
+            if ($pdo?->inTransaction()) {
                 $pdo->rollBack();
             }
 
@@ -312,7 +314,7 @@ final class SqliteCache implements
         }
     }
 
-    public function getExpiredEntryCount(): ?int
+    public function getExpiredEntryCount(): int
     {
         $statement = $this->pdo()->prepare(
             'SELECT COUNT(*) FROM ' . $this->quotedTable() . ' WHERE expires_at IS NOT NULL AND expires_at <= ?'
@@ -324,7 +326,7 @@ final class SqliteCache implements
         return $expired;
     }
 
-    public function cleanupExpired(): ?int
+    public function cleanupExpired(): int
     {
         $statement = $this->pdo()
             ->prepare('DELETE FROM ' . $this->quotedTable() . ' WHERE expires_at IS NOT NULL AND expires_at <= ?');

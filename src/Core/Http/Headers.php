@@ -20,7 +20,7 @@ class Headers implements HeadersInterface
             $this->names[strtolower($name)] = $name;
         }
     }
-    
+
     public static function createFromServer(array $server): self
     {
         $headers = [];

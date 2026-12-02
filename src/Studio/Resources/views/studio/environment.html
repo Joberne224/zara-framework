@@ -1,0 +1,136 @@
+{% extends 'layouts/studio' %}
+{% block title %}Environment · Studio{% endblock %}
+{% block crumb %}Environment{% endblock %}
+{% block status %}.env · {{ sectionCount }} group(s){% endblock %}
+{% block body %}
+<style>
+    .environment-table th:last-child,.environment-table td:last-child{width:80px;text-align:center}
+    .environment-table th:nth-child(4),.environment-table td:nth-child(4){width:70px;text-align:center}
+    .environment-actions{white-space:nowrap}
+    .environment-delete-form{display:inline}
+    .btn-danger{color:var(--danger);border-color:rgba(226,112,122,.4)}
+    .btn-danger:hover{background:rgba(226,112,122,.1);border-color:var(--danger)}
+    .environment-edit-form{display:flex;align-items:center;gap:8px}
+    .environment-toggle-form{display:inline}
+    .environment-enabled input[type="checkbox"]{width:16px;height:16px;cursor:pointer}
+</style>
+    {% if fileInitialized %}
+        <div class="flash is-success" role="status">.env file created with default values. You can now manage your environment variables.</div>
+    {% endif %}
+
+    {% if fileStatus == 'malformed' %}
+        <div class="flash is-error" role="alert">The .env file exists but contains errors. Please check the file and correct any syntax issues.</div>
+    {% endif %}
+
+    {% if fileStatus == 'unreadable' %}
+        <div class="flash is-error" role="alert">The .env file cannot be read. Please check file permissions.</div>
+    {% endif %}
+
+    <div class="database-heading environment-heading">
+        <div>
+            <h1>Environment variables</h1>
+            <p>Edit the project’s local <code>.env</code> file. Changes are backed up and written atomically.</p>
+        </div>
+        {% if backups is not empty %}<span class="badge">{{ backupCount }} backup(s)</span>{% endif %}
+    </div>
+
+    {% if fileErrors is not empty %}
+        <div class="environment-warnings" role="status">
+            <strong>Configuration validation</strong>
+            <ul>{% for error in fileErrors %}<li>{{ error }}</li>{% endfor %}</ul>
+        </div>
+    {% endif %}
+
+    {% for section in sections %}
+        <section class="panel environment-section">
+            <div class="environment-section-heading"><h2>{{ section.name }}</h2><span class="badge">{{ section.count }} key(s)</span></div>
+            <div class="environment-table-wrap">
+                <table class="grid environment-table">
+                    <thead><tr><th scope="col">Key</th><th scope="col">Value</th><th scope="col">Type</th><th scope="col">Enabled</th><th scope="col">Actions</th></tr></thead>
+                    <tbody>
+                    {% for row in section.rows %}
+                        <tr>
+                            <td class="key environment-key">{{ row.key }}{% if row.commented %}<span class="col-type">commented out</span>{% endif %}</td>
+                            <td class="environment-value">
+                                {% if row.masked %}
+                                    <span class="badge badge-secret">Secret value hidden</span>
+                                    {% if row.editable %}
+                                        <form method="post" action="{{ row.url }}" class="environment-edit-form">
+                                            <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                                            <input type="hidden" name="key" value="{{ row.key }}">
+                                            <input type="password" name="value" placeholder="Enter a replacement value" autocomplete="new-password" required aria-label="New value for {{ row.key }}">
+                                            <button class="btn btn-small btn-primary" type="submit">Replace</button>
+                                        </form>
+                                    {% endif %}
+                                {% elseif row.editable %}
+                                    <form method="post" action="{{ row.url }}" class="environment-edit-form">
+                                        <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                                        <input type="hidden" name="key" value="{{ row.key }}">
+                                        <input type="text" name="value" value="{{ row.value }}" aria-label="Value for {{ row.key }}">
+                                        <button class="btn btn-small btn-primary" type="submit">Save</button>
+                                    </form>
+                                {% else %}
+                                    {% if row.commented %}<span class="field-hint">Not active</span>{% else %}<code>{{ row.value }}</code>{% endif %}
+                                {% endif %}
+                            </td>
+                            <td><span class="badge {{ row.badgeClass }}">{{ row.typeLabel }}</span></td>
+                            <td class="environment-enabled">
+                                {% if row.editable %}
+                                    <form method="post" action="{{ row.toggleAction }}" class="environment-toggle-form">
+                                        <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                                        <input type="hidden" name="key" value="{{ row.key }}">
+                                        <input type="checkbox" onchange="this.form.submit()" {% if row.active %}checked{% endif %} title="{% if row.active %}Disable{% else %}Enable{% endif %} variable" aria-label="{% if row.active %}Disable{% else %}Enable{% endif %} {{ row.key }}">
+                                    </form>
+                                {% else %}
+                                    {% if row.active %}✓{% else %}✗{% endif %}
+                                {% endif %}
+                            </td>
+                            <td class="environment-actions">
+                                {% if row.editable %}
+                                    <form method="post" action="{{ row.deleteAction }}" class="environment-delete-form" data-studio-confirm data-confirm-title="Delete variable" data-confirm-message="Are you sure you want to delete the variable {{ row.key }}? It will be removed from the project's .env file." data-confirm-label="Delete" data-confirm-danger>
+                                        <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                                        <input type="hidden" name="key" value="{{ row.key }}">
+                                        <button class="btn btn-small btn-danger" type="submit" title="Delete variable" aria-label="Delete {{ row.key }}">
+                                            <span class="button-icon" aria-hidden="true">🗑</span>
+                                        </button>
+                                    </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    {% endfor %}
+
+    <section class="panel environment-create">
+        <h2>Add an environment variable</h2>
+        <p class="field-hint">Only known Zara keys and approved project prefixes can be added.</p>
+        <form method="post" action="{{ createUrl }}" class="environment-create-form">
+            <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+            <label><span>Key</span><input name="key" placeholder="KEY_NAME" pattern="[A-Za-z_][A-Za-z0-9_]{0,62}" maxlength="63" required></label>
+            <label><span>Value</span><input name="value" placeholder="Value" required></label>
+            <button class="btn btn-primary" type="submit">Add key</button>
+        </form>
+    </section>
+
+    <details class="filters environment-backups">
+        <summary>Restore the latest backup</summary>
+        <div class="filter-body">
+            {% if backups is not empty %}
+                <p class="field-hint">Restoring replaces the current <code>.env</code>. Studio first backs up the current file.</p>
+                <p>Latest backup: <code>{{ latestBackup }}</code></p>
+                <form method="post" action="{{ restoreUrl }}" class="toolbar" data-studio-confirm data-confirm-title="Restore the previous environment file?" data-confirm-message="The current .env file will be replaced by its latest backup. Studio will save a backup of the current file first." data-confirm-label="Restore backup" data-confirm-danger>
+                    <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                    <label for="environment-restore-confirmation">Type restore to confirm</label>
+                    <input id="environment-restore-confirmation" name="confirmation" autocomplete="off" required>
+                    <button class="btn btn-danger" type="submit">Restore backup</button>
+                </form>
+                <ul class="environment-backup-list">{% for backup in backups %}<li><code>{{ backup }}</code></li>{% endfor %}</ul>
+            {% else %}
+                <p class="field-hint">No backups are available yet. Studio creates one before the first change.</p>
+            {% endif %}
+        </div>
+    </details>
+{% endblock %}

@@ -10,7 +10,7 @@ namespace Zara\View\Parser;
  *   {% var myButton %}
  *       <button>...</button>
  *   {% endvar %}
- * 
+ *
  * Captured output is wrapped in RawHtml to mark it as trusted markup created
  * by the template and prevent it from being escaped again during rendering.
  */
@@ -29,7 +29,7 @@ final class VariableBlockCaptureParser implements ParserInterface
 
                 // Capture the block output in an output buffer.
                 $phpBefore = "<?php ob_start(); ?>";
-                
+
                 // Wrap the captured markup in the trusted RawHtml type.
                 $phpAfter  = "<?php \${$variableName} = new \Zara\View\RawHtml(ob_get_clean()); ?>";
 

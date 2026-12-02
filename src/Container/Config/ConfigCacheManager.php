@@ -20,7 +20,7 @@ final class ConfigCacheManager
         if (!is_array($cache) || !isset($cache['mtime']) || !isset($cache['data'])) {
             return null;
         }
-        
+
         if (!isset($cache['hash']) || !hash_equals((string)$cache['hash'], hash_file('sha256', $file) ?: '')) {
             return null;
         }
@@ -31,7 +31,7 @@ final class ConfigCacheManager
     {
         $dir      = dirname($cacheFile);
         $exported = var_export([
-            'mtime' => $mtime, 
+            'mtime' => $mtime,
             'hash' => hash_file('sha256', $sourceFile) ?: '',
             'data' => $config
             ],

@@ -50,6 +50,15 @@ interface RouterInterface
      */
     public function getRoutes(): array;
 
+    /**
+     * Determines whether a route with the given name is registered.
+     *
+     * @param string $name The route name to look up (e.g. 'studio.queries.transaction.begin').
+     *
+     * @return bool True if a route exists with this name, false otherwise.
+     */
+    public function hasRoute(string $name): bool;
+
     // -------------------------------------------------------------------------
     // Route Loading & Cache Management
     // -------------------------------------------------------------------------

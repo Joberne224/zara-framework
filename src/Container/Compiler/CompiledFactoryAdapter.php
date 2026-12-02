@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace Zara\Container\Compiler;
 
-use Zara\Container\ServiceFactory;
 use Zara\Container\ServiceRegistry;
-use Zara\Container\ParameterBag;
 use Zara\Container\Interfaces\ServiceFactoryInterface;
 
 /**
@@ -20,9 +18,8 @@ final class CompiledFactoryAdapter implements ServiceFactoryInterface
 {
     public function __construct(
         private CompiledFactoryInterface $compiled,
-        private ServiceFactory $dynamicFallback,
+        private ServiceFactoryInterface $dynamicFallback,
         private ServiceRegistry $registry,
-        private ParameterBag $parameters,
     ) {}
 
     public function isInsideResolution(): bool

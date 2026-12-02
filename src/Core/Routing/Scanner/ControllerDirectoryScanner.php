@@ -48,7 +48,7 @@ final class ControllerDirectoryScanner
             if ($file->isFile() && $file->getExtension() === 'php') {
                 $relativePath = substr($file->getPathname(), strlen($realDirectory));
                 $classRelative = str_replace([DIRECTORY_SEPARATOR, '.php'], ['\\', ''], $relativePath);
-                
+
                 /** @var class-string $fqcn */
                 $fqcn = $baseNamespace . '\\' . ltrim($classRelative, '\\');
 

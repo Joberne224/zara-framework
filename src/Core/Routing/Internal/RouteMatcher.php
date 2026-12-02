@@ -175,7 +175,7 @@ final class RouteMatcher implements RouteMatcherInterface
 
             return [$callable, '__invoke'];
         }
-        
+
         if (array_is_list($callable)) {
             if (
                 count($callable) === 2

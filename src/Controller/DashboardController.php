@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Zara\Dashboard\Controller;
+namespace Zara\Controller;
 
 use Zara\Core\Http\Interfaces\ResponseInterface;
 use Zara\Core\Http\JsonResponse;

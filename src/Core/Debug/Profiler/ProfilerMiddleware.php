@@ -41,7 +41,10 @@ final class ProfilerMiddleware implements MiddlewareInterface
 
     public function handle(RequestInterface $request, callable $next): ResponseInterface
     {
-        if (!Env::isProfilerEnabled()) {
+        $path = $request->getUri()->getPath();
+        $isStudioRoute = $path === '/studio' || str_starts_with($path, '/studio/');
+
+        if (!Env::isProfilerEnabled() || $isStudioRoute) {
             return $next($request);
         }
 

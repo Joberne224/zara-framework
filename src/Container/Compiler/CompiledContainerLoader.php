@@ -32,7 +32,7 @@ final class CompiledContainerLoader implements ContainerLoaderInterface
             return new NullCompiledFactory();
         }
         if ($expectedFingerprint === null && $this->registry !== null && $this->reflectionCache !== null) {
-            $compiler = new ContainerCompiler($this->registry, $parameters, $this->reflectionCache);
+            $compiler = new ContainerCompiler($this->registry, $this->reflectionCache);
             $expectedFingerprint = hash('sha256', serialize($compiler->plan($this->registry->getAllServiceIds())->compilable()));
         }
         $meta = @unserialize((string)@file_get_contents($compiledPath . '.meta'), ['allowed_classes' => false]);

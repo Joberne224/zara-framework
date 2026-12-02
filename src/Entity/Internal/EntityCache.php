@@ -24,10 +24,9 @@ final class EntityCache
             return null;
         }
 
-        /** @var array<string, mixed>|null $row */
         $row = $this->cache->get($this->key($entityClass, $id));
-       
-        return $row;
+
+        return is_array($row) ? $row : null;
     }
 
     /** @param array<string, mixed> $row */

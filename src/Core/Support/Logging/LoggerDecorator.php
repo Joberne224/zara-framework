@@ -22,8 +22,8 @@ final class LoggerDecorator extends AbstractLogger
     public function setInnerLogger(LoggerInterface $innerLogger): void
     {
         // Évite la sur-décoration si on repasse un LoggerDecorator
-        $this->innerLogger = $innerLogger instanceof self 
-            ? $innerLogger->innerLogger 
+        $this->innerLogger = $innerLogger instanceof self
+            ? $innerLogger->innerLogger
             : $innerLogger;
     }
 
@@ -48,11 +48,7 @@ final class LoggerDecorator extends AbstractLogger
         Throwable $exception
     ): void {
         try {
-            $rawMessage = match (true) {
-                is_string($message) => $message,
-                $message instanceof Stringable => (string) $message,
-                default => get_debug_type($message),
-            };
+            $rawMessage = is_string($message) ? $message : (string) $message;
 
             $contextJson = $this->formatContext($context);
 

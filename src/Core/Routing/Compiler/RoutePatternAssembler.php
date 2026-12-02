@@ -16,7 +16,7 @@ namespace Zara\Core\Routing\Compiler;
  *
  * @internal Internal component of RouteCompiler, do not use outside this sub-namespace.
  * @package Zara\Core\Routing\Compiler
- */   
+ */
 final class RoutePatternAssembler
 {
     /** Regex that recognizes the {param} or {param:type} tags in a path.
@@ -28,7 +28,7 @@ final class RoutePatternAssembler
      * Optional placeholder: {name?} or {name:type?}, preceded by its '/' which must
      * disappear along with it if the parameter is absent
      * (e.g. 'posts/{page?}' -> 'posts').
-     */   
+     */
     public const OPTIONAL_PLACEHOLDER_REGEX = '#/\{([a-zA-Z_]\w*)(?::(\w+))?\?\}#';
 
     /** Recognizes indifféremment un placeholder obligatoire ou optionnel, sans

@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Zara\Database\Schema;
@@ -18,6 +17,11 @@ final class Schema
         private readonly DatabaseInterface $db,
         private readonly SchemaGrammarInterface $grammar,
     ) {
+    }
+
+    public static function forDatabase(DatabaseInterface $database): self
+    {
+        return new self($database, SchemaGrammarFactory::forDatabase($database));
     }
 
     public function create(string $table, callable $callback): void

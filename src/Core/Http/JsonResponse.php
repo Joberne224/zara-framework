@@ -9,7 +9,7 @@ final class JsonResponse implements ResponseInterface
 {
     use ResponseTrait;
 
-    private Response $response;
+    private ResponseInterface $response;
 
     public function __construct(mixed $data, int $statusCode = HttpStatusCode::OK, array $headers = [])
     {

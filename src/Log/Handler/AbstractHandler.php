@@ -41,8 +41,8 @@ abstract class AbstractHandler
      */
     protected function format(LogRecord $record): string
     {
-        $context = !empty($record->context) 
-            ? ' ' . json_encode($record->context, JSON_UNESCAPED_UNICODE) 
+        $context = !empty($record->context)
+            ? ' ' . json_encode($record->context, JSON_UNESCAPED_UNICODE)
             : '';
 
         return sprintf(

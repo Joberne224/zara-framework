@@ -90,11 +90,7 @@ final class CsrfMiddleware implements MiddlewareInterface
 
         $fromHeader = $request->getHeaders()->get($this->tokens->getHeaderName());
 
-        if (is_array($fromHeader)) {
-            $fromHeader = $fromHeader[0] ?? null;
-        }
-
-        return is_string($fromHeader) && $fromHeader !== '' ? $fromHeader : null;
+        return $fromHeader !== '' ? $fromHeader : null;
     }
 
     private function isSafeMethod(MethodInterface $method): bool

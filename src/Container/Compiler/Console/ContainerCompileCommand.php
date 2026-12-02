@@ -29,7 +29,6 @@ final class ContainerCompileCommand extends Command
 
         $compiler = new ContainerCompiler(
             $registry,
-            $this->container->getParameterBag(),
             $this->container->getReflectionCache(),
         );
 

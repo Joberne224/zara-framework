@@ -6,8 +6,8 @@ namespace Zara\View;
 
 /**
  * Represents raw HTML content.
- * 
- * Allows injecting HTML code directly into Zara templates without 
+ *
+ * Allows injecting HTML code directly into Zara templates without
  * being filtered or sanitized by the infrastructure's anti-XSS protection.
  */
 final class RawHtml

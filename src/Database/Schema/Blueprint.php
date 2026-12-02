@@ -1,5 +1,4 @@
 <?php
-//File: zara-framework/src/Database/Schema/Blueprint.php
 declare(strict_types=1);
 
 namespace Zara\Database\Schema;
@@ -26,9 +25,33 @@ final class Blueprint
     /** @var list<string> */
     private array $droppedColumns = [];
 
+    /** @var list<ColumnChangeDefinition> */
+    private array $changedColumns = [];
+
+    /** @var list<string> */
+    private array $primaryColumns = [];
+
+    private ?string $engine = null;
+
+    private ?string $collation = null;
+
     public function __construct(public readonly string $table)
     {
         SchemaIdentifier::validate($table);
+    }
+
+    public function engine(string $engine): self
+    {
+        $this->engine = $engine;
+
+        return $this;
+    }
+
+    public function collation(string $collation): self
+    {
+        $this->collation = $collation;
+
+        return $this;
     }
 
     /**
@@ -38,12 +61,32 @@ final class Blueprint
      */
     public function id(string $name = 'id'): ColumnDefinition
     {
-        return $this->addColumn(new ColumnDefinition($name, ColumnType::Id))->autoIncrement();
+        return $this->addColumn(new ColumnDefinition($name, ColumnType::Id))->primary()->autoIncrement();
     }
 
     public function string(string $name, int $length = 255): ColumnDefinition
     {
         return $this->addColumn(new ColumnDefinition($name, ColumnType::String, length: $length));
+    }
+
+    public function binary(string $name, int $length = 255): ColumnDefinition
+    {
+        return $this->addColumn(new ColumnDefinition($name, ColumnType::Binary, length: $length));
+    }
+
+    public function blob(string $name): ColumnDefinition
+    {
+        return $this->addColumn(new ColumnDefinition($name, ColumnType::Blob));
+    }
+
+    public function geometry(string $name): ColumnDefinition
+    {
+        return $this->addColumn(new ColumnDefinition($name, ColumnType::Geometry));
+    }
+
+    public function geography(string $name): ColumnDefinition
+    {
+        return $this->addColumn(new ColumnDefinition($name, ColumnType::Geography));
     }
 
     public function text(string $name): ColumnDefinition
@@ -89,6 +132,18 @@ final class Blueprint
         return $this->addColumn(new ColumnDefinition($name, ColumnType::Json));
     }
 
+    /** @param list<string> $values */
+    public function enum(string $name, array $values): ColumnDefinition
+    {
+        return $this->addColumn(new ColumnDefinition($name, ColumnType::Enum, allowedValues: $values));
+    }
+
+    /** @param list<string> $values */
+    public function set(string $name, array $values): ColumnDefinition
+    {
+        return $this->addColumn(new ColumnDefinition($name, ColumnType::Set, allowedValues: $values));
+    }
+
     /**
      * @param string|list<string> $columns
      */
@@ -105,6 +160,24 @@ final class Blueprint
     {
         $columns = (array) $columns;
         $this->indexes[] = new IndexDefinition(SchemaIdentifier::validate($name ?? $this->defaultIndexName($columns, 'unique')), $this->validateColumns($columns), unique: true);
+    }
+
+    /**
+     * Declares a table-level primary key, including composite keys.
+     *
+     * @param string|list<string> $columns
+     */
+    public function primary(string|array $columns): void
+    {
+        $columns = $this->validateColumns((array) $columns);
+        if (count($columns) !== count(array_unique($columns))) {
+            throw new \InvalidArgumentException('A primary key cannot include the same column more than once.');
+        }
+        if ($this->primaryColumns !== []) {
+            throw new \InvalidArgumentException('A table can have only one primary key.');
+        }
+
+        $this->primaryColumns = $columns;
     }
 
     public function foreign(
@@ -126,6 +199,16 @@ final class Blueprint
     public function dropColumn(string $name): void
     {
         $this->droppedColumns[] = SchemaIdentifier::validate($name);
+    }
+
+    public function changeColumn(
+        ColumnDefinition $original,
+        ColumnDefinition $column,
+        bool $preserveDefault = false,
+    ): void
+    {
+        SchemaIdentifier::validate($column->name);
+        $this->changedColumns[] = new ColumnChangeDefinition($original, $column, $preserveDefault);
     }
 
     private function addColumn(ColumnDefinition $column): ColumnDefinition
@@ -175,5 +258,27 @@ final class Blueprint
     public function getDroppedColumns(): array
     {
         return $this->droppedColumns;
+    }
+
+    /** @return list<ColumnChangeDefinition> */
+    public function getChangedColumns(): array
+    {
+        return $this->changedColumns;
+    }
+
+    /** @return list<string> */
+    public function getPrimaryColumns(): array
+    {
+        return $this->primaryColumns;
+    }
+
+    public function getEngine(): ?string
+    {
+        return $this->engine;
+    }
+
+    public function getCollation(): ?string
+    {
+        return $this->collation;
     }
 }

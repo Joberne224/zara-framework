@@ -16,11 +16,11 @@ final class ColumnCompiler
 
         $sql .= $column->isNullable() ? ' NULL' : ' NOT NULL';
 
-        if ($column->isAutoIncrement()) {
+        if ($column->isPrimary() || $column->isAutoIncrement()) {
             // SERIAL/BIGSERIAL already implies NOT NULL and a sequence-backed
-            // default; PRIMARY KEY mirrors what the MySQL grammar emits for
-            // AUTO_INCREMENT columns, so the same Blueprint means the same
-            // thing on both drivers.
+            // default. Auto-increment columns remain primary keys for backwards
+            // compatibility with id(); Studio can declare an ordinary integer
+            // primary key without coupling it to a sequence.
             $sql .= ' PRIMARY KEY';
         }
 
@@ -35,7 +35,27 @@ final class ColumnCompiler
         // Postgres has no "UNSIGNED" equivalent, so this modifier is silently
         // ignored (see ColumnDefinition::unsigned()).
 
+        if ($column->type === ColumnType::Enum) {
+            $sql .= ' CONSTRAINT ' . $this->quote($this->choiceConstraintName($column->name, false))
+                . ' CHECK (' . $this->quote($column->name) . ' IN ('
+                . $this->formatAllowedValues($column->allowedValues) . '))';
+        } elseif ($column->type === ColumnType::Set) {
+            $allowed = json_encode($column->allowedValues, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            $sql .= ' CONSTRAINT ' . $this->quote($this->choiceConstraintName($column->name, true))
+                . ' CHECK (jsonb_typeof(' . $this->quote($column->name) . ") = 'array' AND "
+                . $this->quote($column->name) . ' <@ ' . $this->formatDefault($allowed) . '::jsonb)';
+        }
+
         return $sql;
+    }
+
+    public function typeForAlter(ColumnDefinition $column): string
+    {
+        if ($column->isAutoIncrement()) {
+            throw new \LogicException('Changing an auto-increment column is not supported by this operation.');
+        }
+
+        return $this->type($column);
     }
 
     private function type(ColumnDefinition $column): string
@@ -62,12 +82,31 @@ final class ColumnCompiler
             ColumnType::DateTime => 'TIMESTAMP',
             ColumnType::Date => 'DATE',
             ColumnType::Json => 'JSONB',
+            ColumnType::Enum => 'VARCHAR(255)',
+            ColumnType::Set => 'JSONB',
+            ColumnType::Binary, ColumnType::Blob => 'BYTEA',
+            ColumnType::Geometry => 'geometry',
+            ColumnType::Geography => 'geography',
         };
     }
 
     private function formatDefault(mixed $value): string
     {
         return \Zara\Database\Schema\SchemaDefaultValue::format($value, booleanAsWords: true);
+    }
+
+    /** @param list<string> $values */
+    private function formatAllowedValues(array $values): string
+    {
+        return implode(', ', array_map(
+            static fn(string $value): string => \Zara\Database\Schema\SchemaDefaultValue::format($value),
+            $values,
+        ));
+    }
+
+    private function choiceConstraintName(string $column, bool $multipleChoice): string
+    {
+        return 'zara_' . ($multipleChoice ? 'set_' : 'enum_') . substr(hash('sha256', $column), 0, 24);
     }
 
     private function quote(string $identifier): string

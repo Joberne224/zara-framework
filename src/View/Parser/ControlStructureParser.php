@@ -9,8 +9,8 @@ use Zara\View\Parser\Support\VariableExpressionResolver;
  * Parser for template control structures.
  *
  * Extracted faithfully from TemplateEngine:
- *   parseWith(), parseIf(), parseElseIf(), parseElse(), parseFor()
- *   and the direct endif/endfor/endwith replacements.
+ *   parseWith(), parseIf(), parseElseIf(), parseElse(), parseForAndEndFor()
+ *   and the direct endif/endwith replacements.
  *
  * Execution order in parse() matches parseTemplate()'s pipeline:
  * with → if → elseif → else → endif → for → endfor.
@@ -71,6 +71,11 @@ final class ControlStructureParser implements ParserInterface
     /** @var list<string> */
     private array $withStack = [];
 
+    /** @var list<array{id: int, loopContext: bool}> */
+    private array $forStack = [];
+
+    private int $forCounter = 0;
+
     public function __construct(?VariableExpressionResolver $variables = null)
     {
         $this->variables = $variables ?? new VariableExpressionResolver();
@@ -82,14 +87,15 @@ final class ControlStructureParser implements ParserInterface
     public function parse(string $content): string
     {
         $content = $this->parseWithAndEndWith($content);
+        $this->forStack = [];
+        $this->forCounter = 0;
 
         $content = $this->parseIf($content);
         $content = $this->parseElseIf($content);
         $content = preg_replace('/\{%\s*endif\s*%\}/', '<?php endif; ?>', $content);
         $content = $this->parseElse($content);
 
-        $content = $this->parseFor($content);
-        $content = preg_replace('/\{%\s*endfor\s*%\}/', '<?php endforeach; ?>', $content);
+        $content = $this->parseForAndEndFor($content);
 
         return $content;
     }
@@ -106,7 +112,7 @@ final class ControlStructureParser implements ParserInterface
         return preg_replace_callback(
             '/\{%\s*(?:with\s+(.+?)\s+as\s+([a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*)|endwith)\s*%\}/s',
             function ($matches) {
-                $isWith = isset($matches[2]) && $matches[2] !== '';
+                $isWith = $matches[2] !== '';
 
                 if ($isWith) {
                     $value = $this->variables->resolve($matches[1]);
@@ -165,19 +171,70 @@ final class ControlStructureParser implements ParserInterface
      * not just a bare identifier), resolved the same way as everywhere
      * else in this engine.
      */
-    private function parseFor(string $content): string
+    private function parseForAndEndFor(string $content): string
     {
         return preg_replace_callback(
-            '/\{%\s*for\s+([a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*)(?:,\s*([a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*))?\s+in\s+(.+?)\s*%\}/s',
+            '/\{%\s*(?:for\s+([a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*)(?:,\s*([a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*))?\s+in\s+(.+?)|endfor)\s*%\}/s',
             function ($matches) {
-                $first  = $matches[1];
-                $second = $matches[2] ?? null;
-                $source = $this->variables->resolve($matches[3]);
+                if (preg_match('/\{%\s*endfor\s*%\}/', $matches[0]) === 1) {
+                    if ($this->forStack === []) {
+                        throw new \RuntimeException(
+                            'Orphan {% endfor %} found with no matching {% for ... %} before it.'
+                        );
+                    }
 
-                if ($second) {
-                    return "<?php foreach ((array){$source} as \${$first} => \${$second}): ?>";
+                    $for = array_pop($this->forStack);
+                    $loopId = $for['id'];
+                    $state = '$__zaraLoopState[' . $loopId . ']';
+                    $restoreLoop = $for['loopContext']
+                        ? "if ({$state}['previous_defined']) { \$loop = {$state}['previous']; } else { unset(\$loop); }\n"
+                        : '';
+
+                    return "<?php endforeach;\n"
+                        . $restoreLoop
+                        . "unset({$state});\n"
+                        . "if (\$__zaraLoopState === []) { unset(\$__zaraLoopState); }\n"
+                        . "?>";
                 }
-                return "<?php foreach ((array){$source} as \${$first}): ?>";
+
+                $first  = $matches[1];
+                $second = $matches[2];
+                $source = $this->variables->resolve($matches[3]);
+                if ($first === '__zaraLoopState' || $second === '__zaraLoopState') {
+                    throw new \RuntimeException('The "__zaraLoopState" variable name is reserved by the template engine.');
+                }
+                $loopId = $this->forCounter++;
+                $state = '$__zaraLoopState[' . $loopId . ']';
+                $items = $state . "['items']";
+                $key = $second !== '' ? '$' . $first : "{$state}['keys'][{$state}['index'] - 1]";
+                $iterator = $second !== ''
+                    ? "{$items} as \${$first} => \${$second}"
+                    : "{$items} as \${$first}";
+                $loopContext = [
+                    "'index' => ++{$state}['index']",
+                    "'index0' => {$state}['index'] - 1",
+                    "'first' => {$state}['index'] === 1",
+                    "'last' => {$state}['index'] === {$state}['length']",
+                    "'length' => {$state}['length']",
+                    "'revindex' => {$state}['length'] - {$state}['index'] + 1",
+                    "'revindex0' => {$state}['length'] - {$state}['index']",
+                    "'key' => {$key}",
+                ];
+                $hasLoopContext = $first !== 'loop' && $second !== 'loop';
+                $loopContextAssignment = $hasLoopContext
+                    ? "\$loop = [" . implode(', ', $loopContext) . "];\n"
+                    : '';
+
+                $this->forStack[] = ['id' => $loopId, 'loopContext' => $hasLoopContext];
+
+                return "<?php\n"
+                    . "\$__zaraLoopState[{$loopId}] = ['items' => (array)({$source}), 'index' => 0, 'length' => 0, "
+                    . "'previous_defined' => array_key_exists('loop', get_defined_vars()), 'previous' => \$loop ?? null];\n"
+                    . "{$state}['keys'] = array_keys({$items});\n"
+                    . "{$state}['length'] = count({$items});\n"
+                    . "foreach ({$iterator}):\n"
+                    . $loopContextAssignment
+                    . "?>";
             },
             $content
         );

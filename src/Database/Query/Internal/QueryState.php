@@ -38,7 +38,7 @@ final class QueryState
     }
 
     /**
-     * @param string[] $columns
+     * @param SelectExpression[] $columns
      */
     public function withColumns(array $columns): self
     {

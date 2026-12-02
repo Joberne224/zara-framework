@@ -6,6 +6,7 @@ namespace Zara\Container\Exceptions;
 use ReflectionFunction;
 use ReflectionMethod;
 use ReflectionParameter;
+use Throwable;
 
 final class ParameterResolutionException extends ContainerException
 {
@@ -14,19 +15,13 @@ final class ParameterResolutionException extends ContainerException
         ?ReflectionParameter $parameter,
         string $reason,
         ?string $suggestion = null,
+        ?Throwable $previous = null,
     ) {
-        $target = $reflection instanceof ReflectionMethod
-            ? $reflection->getDeclaringClass()->getName() . '::' . $reflection->getName() . '()'
-            : ($reflection->getName() ?: 'closure');
-
-        $paramLabel = $parameter !== null ? "\${$parameter->getName()}" : 'one or more parameters';
-
-        $message = "Container Error: Cannot resolve $paramLabel for $target. $reason";
-        if ($suggestion !== null) {
-            $message .= " $suggestion";
-        }
-
-        parent::__construct($message);
+        parent::__construct(
+            self::buildMessage($reflection, $parameter, $reason, $suggestion),
+            0,
+            $previous
+        );
     }
 
     /**
@@ -41,9 +36,26 @@ final class ParameterResolutionException extends ContainerException
         ReflectionMethod|ReflectionFunction $reflection,
         ContainerException $previous,
     ): self {
-        $exception = new self($reflection, null, $previous->getMessage());
-        $exception->previous = $previous; // keep the original as prior context, if the base class exposes it
+        return new self($reflection, null, $previous->getMessage(), null, $previous);
+    }
 
-        return $exception;
+    private static function buildMessage(
+        ReflectionMethod|ReflectionFunction $reflection,
+        ?ReflectionParameter $parameter,
+        string $reason,
+        ?string $suggestion,
+    ): string {
+        $target = $reflection instanceof ReflectionMethod
+            ? $reflection->getDeclaringClass()->getName() . '::' . $reflection->getName() . '()'
+            : ($reflection->getName() ?: 'closure');
+
+        $paramLabel = $parameter !== null ? "\${$parameter->getName()}" : 'one or more parameters';
+
+        $message = "Container Error: Cannot resolve $paramLabel for $target. $reason";
+        if ($suggestion !== null) {
+            $message .= " $suggestion";
+        }
+
+        return $message;
     }
 }

@@ -19,7 +19,7 @@ use InvalidArgumentException;
  *
  * @internal Internal component of RouteCompiler, do not use outside this sub-namespace.
  * @package Zara\Core\Routing\Compiler
- */   
+ */
 final class RouteUrlGenerator
 {
     /**

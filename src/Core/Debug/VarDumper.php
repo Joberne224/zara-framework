@@ -199,11 +199,7 @@ final class VarDumper
             return $value;
         }
 
-        try {
-            $encoded = json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
-        } catch (\Throwable) {
-            $encoded = false;
-        }
+        $encoded = json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 
         return $encoded === false ? get_debug_type($value) : $encoded;
     }

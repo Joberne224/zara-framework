@@ -1,0 +1,245 @@
+
+{% extends 'layouts/studio' %}
+{% block title %}{{ tableName }} · Studio{% endblock %}
+{% block crumb %} {{ tableName }}{% endblock %}
+{% block status %}{{ showingFrom }}–{{ showingTo }} of {{ total }} · page {{ page }}/{{ lastPage }}{% endblock %}
+{% block body %}
+    <div class="toolbar">
+        {% if editable %}
+            <a class="btn btn-primary" href="{{ createUrl }}">+ New row</a>
+        {% else %}
+            <span class="badge badge-readonly">read-only · unsupported primary key</span>
+        {% endif %}
+        <a class="btn" href="{{ columnsUrl }}">Manage columns</a>
+        <a class="btn" href="{{ exportCsvUrl }}" title="Exports up to 10,000 filtered rows">Export CSV</a>
+        <a class="btn" href="{{ exportJsonUrl }}" title="Exports up to 10,000 filtered rows">Export JSON</a>
+        {% if state.filter is not empty %}
+            <a class="btn" href="{{ clearFiltersUrl }}">Clear filters</a>
+        {% endif %}
+        <span class="badge">{{ perPage }} / page</span>
+    </div>
+
+    <form class="toolbar" method="get" action="{{ browseUrl }}" role="search">
+        <label for="row-search">Search records</label>
+        <input id="row-search" type="search" name="q" value="{{ state.q }}" maxlength="200" placeholder="Search text and JSON columns">
+        <input type="hidden" name="perPage" value="{{ state.perPage }}">
+        <input type="hidden" name="sort" value="{{ state.sort }}">
+        <input type="hidden" name="direction" value="{{ state.direction }}">
+        {% for column, spec in state.filter %}<input type="hidden" name="filter[{{ column }}][op]" value="{{ spec.op }}"><input type="hidden" name="filter[{{ column }}][value]" value="{{ spec.value }}">{% endfor %}
+        <button class="btn btn-primary" type="submit">Search</button>
+        {% if state.q is not empty %}<a class="btn" href="{{ clearSearchUrl }}">Clear search</a>{% endif %}
+    </form>
+
+    {% if editable %}
+        <details class="filters sample-generator">
+            <summary>Generate sample data</summary>
+            <form class="sample-generator-form" method="post" action="{{ generateUrl }}" data-studio-confirm data-confirm-title="Add sample rows?" data-confirm-message="New rows will be appended. Existing rows will not be changed." data-confirm-label="Generate rows">
+                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <label for="sample-row-count">Rows to add</label>
+                <input id="sample-row-count" name="count" type="number" min="1" max="{{ maxSampleRows }}" value="10" required>
+                <button class="btn btn-primary" type="submit">Generate rows</button>
+                <span class="field-hint">Appends up to {{ maxSampleRows }} rows. Existing data is never replaced or deleted.</span>
+            </form>
+        </details>
+    {% endif %}
+    {% if editable or canRunSql %}
+        <details class="filters import-panel">
+            <summary>Prepare and import seed data</summary>
+            <form class="import-form" method="post" action="{{ importUrl }}" enctype="multipart/form-data">
+                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <label for="import-format">Format</label>
+                <select id="import-format" name="format">
+                    {% if editable %}
+                        <option value="auto">Automatic</option><option value="csv">CSV</option><option value="tsv">TSV</option><option value="json">JSON</option><option value="jsonl">JSON Lines</option>
+                    {% else %}
+                        <option value="sql" selected>SQL script</option>
+                    {% endif %}
+                    {% if editable %}{% if canRunSql %}<option value="sql">SQL script</option>{% endif %}{% endif %}
+                </select>
+                <label for="import-file">Choose file</label>
+                <input id="import-file" name="import_file" type="file" accept="{% if editable %}.csv,.tsv,.json,.jsonl,.ndjson,text/csv,text/tab-separated-values,application/json{% if canRunSql %},{% endif %}{% endif %}{% if canRunSql %}.sql,text/plain{% endif %}">
+                <label for="import-content">Or paste seed data</label>
+                <div class="import-sql-editor" data-sql-highlight="auto"><pre aria-hidden="true"></pre><textarea id="import-content" name="import_content" rows="7" maxlength="1048576" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="{% if editable %}Paste CSV, TSV, JSON, JSON Lines, or SQL here{% else %}Paste a SQL script here{% endif %}"></textarea></div>
+                <div class="import-drop-zone" id="import-drop-zone" tabindex="0" role="button" aria-label="Drop an import file here or choose a file"><strong>Drop a data file here</strong><span>{% if editable %}CSV, TSV, JSON, JSON Lines{% endif %}{% if canRunSql %}{% if editable %} or {% endif %}SQL{% endif %} · up to 1 MiB</span></div>
+                <p class="import-diagnostics" id="import-diagnostics" aria-live="polite">No data prepared yet.</p>
+                <button class="btn btn-primary" type="submit" name="stage" value="preview">Analyze and preview</button>
+                <span class="field-hint">Nothing runs until you review and confirm. Data imports: 1 MiB and {{ maxImportRows }} records max. SQL scripts: 1 MiB and {{ maxSqlStatements }} statements max; operations that can modify existing data or schema require destructive SQL permission.</span>
+            </form>
+            <script>
+                (() => {
+                    const form = document.querySelector('.import-form'), file = document.getElementById('import-file'), pasted = document.getElementById('import-content');
+                    const zone = document.getElementById('import-drop-zone'), status = document.getElementById('import-diagnostics');
+                    if (!form || !file || !pasted || !zone || !status) return;
+                    const inspect = () => {
+                        const text = pasted.value, bytes = new TextEncoder().encode(text).length;
+                        let detected = 'Awaiting data';
+                        if (text.trim()) {
+                            const first = text.trimStart()[0];
+                            if (/^(?:--[^\n]*\n|\/\*[\s\S]*?\*\/\s*)*(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|TRUNCATE|WITH|SELECT)\b/i.test(text)) detected = 'SQL';
+                            else if (first === '[') detected = 'JSON';
+                            else if (first === '{') {
+                                try { JSON.parse(text); detected = 'JSON'; }
+                                catch (_) { detected = 'JSON Lines'; }
+                            } else detected = text.includes('\t') && !text.includes(',') ? 'TSV' : 'CSV';
+                        } else if (file.files[0]) detected = file.files[0].name.split('.').pop().toUpperCase();
+                        const lines = text.trim() ? text.trim().split(/\r?\n/).length : 0;
+                        const size = text ? bytes : (file.files[0]?.size || 0);
+                        status.textContent = `${detected} · ${size.toLocaleString()} bytes${text ? ' · approximately ' + lines.toLocaleString() + ' lines' : ''}${size > 1048576 ? ' · ERROR: exceeds 1 MiB' : ''}`;
+                    };
+                    pasted.addEventListener('input', inspect); file.addEventListener('change', inspect);
+                    zone.addEventListener('dragover', event => { event.preventDefault(); zone.classList.add('is-dragging'); });
+                    zone.addEventListener('dragleave', () => zone.classList.remove('is-dragging'));
+                    zone.addEventListener('drop', event => { event.preventDefault(); zone.classList.remove('is-dragging'); if (event.dataTransfer.files.length) { file.files = event.dataTransfer.files; pasted.value = ''; inspect(); } });
+                    zone.addEventListener('click', () => file.click());
+                    zone.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); file.click(); } });
+                    form.addEventListener('submit', event => {
+                        if (!pasted.value.trim() && !file.files.length) { event.preventDefault(); status.textContent = 'Choose a file or paste data before analysis.'; }
+                        if (new TextEncoder().encode(pasted.value).length > 1048576) { event.preventDefault(); status.textContent = 'Pasted data exceeds the 1 MiB limit.'; }
+                    });
+                    inspect();
+                })();
+            </script>
+            {% if importHistory is not empty %}
+                <section class="import-history" aria-labelledby="import-history-title">
+                    <h3 id="import-history-title">Recent imports</h3>
+                    <p class="field-hint">History is kept for this Studio session (up to 20 entries). SQL source contents are not stored here.</p>
+                    <div class="import-preview-table-wrap">
+                        <table class="grid">
+                            <thead><tr><th>Time (UTC)</th><th>Database</th><th>Source</th><th>Format</th><th>Records / affected rows</th><th>Statements</th><th>Status</th><th>Action</th></tr></thead>
+                            <tbody>
+                                {% for entry in importHistory %}
+                                    {% if entry.table == tableName %}
+                                        <tr>
+                                            <td>{{ entry.at }}</td><td>{{ entry.database }}</td><td>{{ entry.source }}</td><td>{{ entry.format }}</td>
+                                            <td>{{ entry.records }} / {{ entry.affectedRows }}</td><td>{{ entry.statements }}</td>
+                                            <td>{% if entry.status == 'completed' %}completed{% elseif entry.status == 'undone' %}undone ({{ entry.undoneRows }} row(s) deleted){% else %}failed{% if entry.kind == 'sql' %} (stopped after {{ entry.completedStatements }} statement(s)){% endif %}{% endif %}</td>
+                                            <td>
+                                                {% if entry.undoable %}
+                                                    <form method="post" action="{{ importUrl }}" data-studio-confirm data-confirm-title="Undo this import?" data-confirm-message="Imported rows will be deleted only if they still match their original values. If any row has changed, the undo is cancelled. Related rows may also be affected by database cascade rules." data-confirm-label="Undo import" data-confirm-danger>
+                                                        <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                                                        <input type="hidden" name="stage" value="undo">
+                                                        <input type="hidden" name="history_id" value="{{ entry.id }}">
+                                                        <button class="btn btn-small btn-danger" type="submit">Undo</button>
+                                                    </form>
+                                                {% elseif entry.status == 'completed' and entry.kind == 'sql' %}
+                                                    <span class="field-hint">Manual review</span>
+                                                {% elseif entry.status == 'completed' and entry.kind == 'rows' %}
+                                                    <span class="field-hint" title="A stable primary key and row snapshot were not available for every imported row.">Safe undo unavailable</span>
+                                                {% endif %}
+                                            </td>
+                                        </tr>
+                                    {% endif %}
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            {% endif %}
+        </details>
+    {% endif %}
+
+    <details class="filters">
+        <summary>Filter columns</summary>
+        <div class="filter-body">
+            <form method="get" action="{{ browseUrl }}">
+                <input type="hidden" name="perPage" value="{{ state.perPage }}">
+                <input type="hidden" name="sort" value="{{ state.sort }}">
+                <input type="hidden" name="direction" value="{{ state.direction }}">
+                <input type="hidden" name="q" value="{{ state.q }}">
+                {% for filter in filterInputs %}
+                    <div class="filter-row">
+                        <span class="filter-label">{{ filter.column }}<span class="col-type">{{ filter.type }}</span></span>
+                        <select name="filter[{{ filter.column }}][op]">
+                            <option value="">—</option>
+                            {% for operator in filter.options %}
+                                {% if operator.value == filter.op %}
+                                    <option value="{{ operator.value }}" selected>{{ operator.label }}</option>
+                                {% else %}
+                                    <option value="{{ operator.value }}">{{ operator.label }}</option>
+                                {% endif %}
+                            {% endfor %}
+                        </select>
+                        {% if filter.boolean %}
+                            <select name="filter[{{ filter.column }}][value]"><option value="">—</option>{% if filter.value == 'true' %}<option value="true" selected>true</option>{% else %}<option value="true">true</option>{% endif %}{% if filter.value == 'false' %}<option value="false" selected>false</option>{% else %}<option value="false">false</option>{% endif %}</select>
+                        {% elseif filter.choices is not empty %}
+                            <select name="filter[{{ filter.column }}][value]"><option value="">—</option>{% for choice in filter.choices %}{% if choice == filter.value %}<option value="{{ choice }}" selected>{{ choice }}</option>{% else %}<option value="{{ choice }}">{{ choice }}</option>{% endif %}{% endfor %}</select>
+                        {% else %}
+                            <input type="text" name="filter[{{ filter.column }}][value]" value="{{ filter.value }}">
+                        {% endif %}
+                    </div>
+                {% endfor %}
+                <div class="toolbar" style="margin-top:12px">
+                    <button class="btn btn-primary" type="submit">Apply</button>
+                </div>
+            </form>
+        </div>
+    </details>
+
+    {% if appliedFilters is not empty %}
+        <div class="chips">
+            {% for applied in appliedFilters %}
+                <span class="chip"><b>{{ applied.column }}</b> {{ applied.operator }} {{ applied.value }}</span>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    {% if editable %}<form id="bulk-delete" method="post" action="{{ bulkDeleteUrl }}" data-studio-confirm data-confirm-title="Delete selected rows?" data-confirm-message="This permanently deletes the selected records. This action cannot be undone." data-confirm-label="Delete rows" data-confirm-danger><input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}"><input type="hidden" name="next" value="{{ currentUrl }}"><button class="btn btn-danger" type="submit">Delete selected</button><span class="field-hint">Select rows below · maximum {{ maxBulkDelete }} at a time.</span></form>{% endif %}
+    <table class="grid">
+        <thead>
+            <tr>
+                {% for column in columns %}
+                    <th class="{% if column.sorted is not empty %}sorted{% endif %}">
+                        <a href="{{ column.sortUrl }}">{{ column.name }}{% if column.sorted == 'asc' %} ▲{% endif %}{% if column.sorted == 'desc' %} ▼{% endif %}</a>
+                        <span class="col-type">{{ column.type }}</span>
+                    </th>
+                {% endfor %}
+                {% if editable %}
+                    <th>select</th>
+                    <th>row</th>
+                {% endif %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+                <tr>
+                    {% for cell in row.cells %}
+                        <td class="{% if cell.long %}cell-long{% endif %}">{!! cell.html !!}</td>
+                    {% endfor %}
+                    {% if editable %}
+                        <td><input type="checkbox" name="selected[]" value="{{ row.keyJson }}" form="bulk-delete" aria-label="Select row"></td>
+                        <td class="actions">
+                            <a class="btn btn-small" href="{{ row.viewUrl }}">view</a>
+                            <a class="btn btn-small" href="{{ row.editUrl }}">edit</a>
+                            <form method="post" action="{{ deleteUrl }}" data-studio-confirm data-confirm-title="Delete this row?" data-confirm-message="This permanently deletes this record. This action cannot be undone." data-confirm-label="Delete row" data-confirm-danger>
+                                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                                {% for name, value in row.key %}
+                                    <input type="hidden" name="pk[{{ name }}]" value="{{ value }}">
+                                {% endfor %}
+                                <button class="btn btn-small btn-danger" type="submit">delete</button>
+                            </form>
+                        </td>
+                    {% endif %}
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    {% if rows is empty %}
+        {% if appliedFilters is not empty %}
+            <p class="empty">No row matches the current filters.</p>
+        {% elseif editable %}
+            <p class="empty">This table is empty. <a href="{{ createUrl }}">Add the first row</a> or generate sample data above.</p>
+        {% else %}
+            <p class="empty">This table has no rows.</p>
+        {% endif %}
+    {% endif %}
+
+    <div class="pager">
+        <a class="btn" href="{{ pager.first }}">first</a>
+        <a class="btn" href="{{ pager.previous }}">previous</a>
+        <span>page {{ page }} / {{ lastPage }}</span>
+        <a class="btn" href="{{ pager.next }}">next</a>
+        <a class="btn" href="{{ pager.last }}">last</a>
+        <span>{{ total }} row(s)</span>
+    </div>
+{% endblock %}

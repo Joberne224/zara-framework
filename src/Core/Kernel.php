@@ -26,7 +26,7 @@ final class Kernel implements KernelInterface
     private RequestBinderInterface   $requestBinder;
 
     public function __construct(KernelServices $config)
-    {  
+    {
         $this->router          = $config->router;
         $this->dispatcher      = $config->dispatcher;
         $this->routingPanel    = $config->routingPanel;
@@ -51,7 +51,7 @@ final class Kernel implements KernelInterface
 
             $middlewares = $routeMatch->getMiddlewares();
             $params = $routeMatch->getParams();
-           
+
             $this->routingPanel->setMatchedRoute(
                 $request->getUri()->getPath(),
                 $routeMatch->getCallable(),

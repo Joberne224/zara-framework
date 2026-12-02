@@ -9,7 +9,7 @@ namespace Zara\Entity\Internal;
  * EntityPersister::finalize() once the surrounding transaction has committed,
  * so a rollback never leaves snapshots claiming the database holds values
  * that were never committed.
- * 
+ *
  * @internal Not part of the public API; may change in any release.
  */
 final class WriteResult

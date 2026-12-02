@@ -12,7 +12,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Zara\Core\Routing\Exceptions\RequestMethodNotFoundException;
 use Zara\Core\Routing\Exceptions\RouteNotFoundException;
-use Zara\Core\Routing\RouteMatch;
+use Zara\Core\Routing\Interfaces\RouteMatchInterface;
 use Zara\Core\Routing\Router;
 
 /**
@@ -55,7 +55,7 @@ final class RouteMatchCommand extends Command
         return Command::SUCCESS;
     }
 
-    private function renderMatch(SymfonyStyle $io, string $method, string $uri, RouteMatch $match): void
+    private function renderMatch(SymfonyStyle $io, string $method, string $uri, RouteMatchInterface $match): void
     {
         $io->success("{$method} {$uri} matches a route.");
 

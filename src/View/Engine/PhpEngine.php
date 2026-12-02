@@ -31,9 +31,9 @@ final class PhpEngine implements TemplateEngineInterface
 
         try {
 
-            (static function (): void {
-                extract(func_get_arg(1), EXTR_SKIP);
-                require func_get_arg(0);
+            (static function (string $templatePath, array $data): void {
+                extract($data, EXTR_SKIP);
+                require $templatePath;
             })($templatePath, $data);
 
             return (string) ob_get_clean();

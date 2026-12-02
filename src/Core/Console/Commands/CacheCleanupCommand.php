@@ -87,6 +87,7 @@ final class CacheCleanupCommand extends Command
 
             if ($input->getOption('vacuum')) {
                 $io->warning('Storage compaction may take time or temporarily lock the cache backend.');
+                assert($backend instanceof CacheCompactionInterface);
                 $backend->compact();
                 $io->success('Cache storage compacted.');
             }

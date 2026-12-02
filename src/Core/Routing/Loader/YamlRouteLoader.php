@@ -56,7 +56,7 @@ final class YamlRouteLoader implements RouteLoaderInterface
             $this->loadGroups($data['groups'], $filePath);
         }
     }
-    
+
     /**
      * Checks if this loader supports the given file format based on extension.
      *
@@ -109,6 +109,9 @@ final class YamlRouteLoader implements RouteLoaderInterface
         $this->registerRouteInner($path, $method, $callable, $definition, $context);
     }
 
+    /**
+     * @param array<string, mixed> $definition
+     */
     private function registerRouteInner(
         string $path,
         string $method,
@@ -135,6 +138,10 @@ final class YamlRouteLoader implements RouteLoaderInterface
 
         if (!empty($definition['middlewares'])) {
             $route->setMiddlewares(array_values($definition['middlewares']));
+        }
+
+        if (isset($definition['name'])) {
+            $route->name($definition['name']);
         }
 
         if (!empty($definition['constraints'])) {

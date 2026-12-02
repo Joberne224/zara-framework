@@ -55,6 +55,15 @@ class Router implements RouterInterface
         $loader->load($routesFile);
     }
 
+    /**
+     * Replaces the current route registry with routes loaded from the given file.
+     */
+    public function reload(string $routesFile): void
+    {
+        $this->registry->setRoutes([]);
+        $this->load($routesFile);
+    }
+
     public function compile(): void
     {
         if ($this->cache === null) {
@@ -162,6 +171,17 @@ class Router implements RouterInterface
     public function getRoutes(): array
     {
         return $this->registry->getRoutes();
+    }
+
+    /**
+     * Determines whether a route with the given name is registered.
+     *
+     * Delegates the lookup to the registry's name index, the same mechanism
+     * used by Router::route() for URL generation.
+     */
+    public function hasRoute(string $name): bool
+    {
+        return $this->registry->findByName($name) !== null;
     }
 
     // -------------------------------------------------------------------------

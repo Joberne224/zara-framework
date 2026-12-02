@@ -14,7 +14,7 @@ use Zara\View\Parser\ParserInterface;
  */
 final class TemplateCompiler
 {
-    public const CACHE_VERSION = '2';
+    public const CACHE_VERSION = '3';
 
     /** @var ParserInterface[] */
     private array $parsers = [];

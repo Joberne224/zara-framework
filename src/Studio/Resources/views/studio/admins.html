@@ -1,0 +1,30 @@
+{% extends 'layouts/studio' %}
+{% block title %}Studio administrators{% endblock %}
+{% block status %}Studio administrator accounts{% endblock %}
+{% block body %}
+<div class="panel">
+    <h2>Studio administrator accounts</h2>
+    <p>These accounts are stored separately from application users and database server accounts. Passwords are hashed; each administrator has an independent permission list.</p>
+    {% if environmentManaged %}<p>Your current login comes from <code>STUDIO_USER</code> and <code>STUDIO_PASSWORD_HASH</code>; its password and permissions remain environment controlled. You can still add separate Studio accounts below.</p>{% endif %}
+        {% for account in accounts %}
+        <details class="panel" style="margin-top:12px"><summary>{{ account.username }}{% if account.username == currentUsername %} · current login{% endif %}</summary>
+            {% if account.environmentManaged %}<p>This account is controlled by project environment variables.</p>{% else %}
+            <form method="post" action="/studio/admins/update" class="stack" style="margin-top:12px"><input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}"><input type="hidden" name="username" value="{{ account.username }}">
+                <label>New password (leave empty to keep current) <input type="password" name="password" minlength="12" maxlength="72" autocomplete="new-password"></label>
+                <fieldset><legend>Permissions</legend>{% for permission in account.permissionRows %}<label>{% if permission.enabled %}<input type="checkbox" name="permissions[]" value="{{ permission.key }}" checked="checked">{% else %}<input type="checkbox" name="permissions[]" value="{{ permission.key }}">{% endif %} <code>{{ permission.key }}</code> · {{ permission.description }}</label>{% endfor %}</fieldset>
+                <button class="btn btn-primary" type="submit">Save account</button>
+            </form>
+            {% if account.username != currentUsername %}<form method="post" action="/studio/admins/delete" class="stack" style="margin-top:10px"><input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}"><input type="hidden" name="username" value="{{ account.username }}"><label>Type DELETE {{ account.username }} to confirm <input name="confirmation" required></label><button class="btn btn-danger" type="submit">Delete administrator</button></form>{% endif %}
+            {% endif %}
+        </details>
+        {% endfor %}
+        <details class="panel" style="margin-top:14px"><summary>Add administrator</summary>
+            <form method="post" action="/studio/admins/create" class="stack" style="margin-top:12px"><input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <label>Username <input name="username" required pattern="[A-Za-z0-9_.-]{1,64}"></label>
+                <label>Password <input type="password" name="password" minlength="12" maxlength="72" required autocomplete="new-password"></label>
+                <fieldset><legend>Permissions</legend>{% for permission in permissions %}<label><input type="checkbox" name="permissions[]" value="{{ permission.key }}"> <code>{{ permission.key }}</code> · {{ permission.description }}</label>{% endfor %}</fieldset>
+                <button class="btn btn-primary" type="submit">Create administrator</button>
+            </form>
+        </details>
+</div>
+{% endblock %}

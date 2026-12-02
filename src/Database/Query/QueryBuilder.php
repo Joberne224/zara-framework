@@ -1,5 +1,4 @@
 <?php
-//File: zara-framework/src/Database/Query/QueryBuilder.php
 declare(strict_types=1);
 
 namespace Zara\Database\Query;
@@ -78,7 +77,6 @@ final class QueryBuilder
     private function __construct(
         private readonly DatabaseInterface $db,
         private readonly QueryState $state,
-        private readonly QualifiedIdentifierQuoter $identifiers,
         private readonly ConditionCompiler $conditionCompiler,
         private readonly SelectCompiler $selectCompiler,
     ) {
@@ -98,12 +96,12 @@ final class QueryBuilder
         $conditionCompiler = new ConditionCompiler($identifiers);
         $selectCompiler = new SelectCompiler($identifiers, new JoinCompiler($identifiers), $conditionCompiler);
 
-        return new self($db, new QueryState($table), $identifiers, $conditionCompiler, $selectCompiler);
+        return new self($db, new QueryState($table), $conditionCompiler, $selectCompiler);
     }
 
     private function withState(QueryState $state): self
     {
-        return new self($this->db, $state, $this->identifiers, $this->conditionCompiler, $this->selectCompiler);
+        return new self($this->db, $state, $this->conditionCompiler, $this->selectCompiler);
     }
 
     // ---------------------------------------------------------------

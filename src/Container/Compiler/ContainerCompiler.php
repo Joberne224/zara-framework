@@ -14,10 +14,9 @@ final class ContainerCompiler
 
     public function __construct(
         private ServiceRegistry $registry,
-        ParameterBag $parameters,
         ReflectionCache $refCache,
     ) {
-        $this->generator = new ServiceCodeGenerator($registry, $parameters, $refCache);
+        $this->generator = new ServiceCodeGenerator($registry, $refCache);
     }
 
     public function plan(array $allServiceIds): CompilationPlan

@@ -40,14 +40,18 @@ final class MigrationExecutor
     {
         if (!$schema->supportsTransactionalDdl()) {
             $work($db);
-            $after?->__invoke();
+            if ($after !== null) {
+                $after();
+            }
 
             return;
         }
 
         $db->transaction(static function (DatabaseInterface $db) use ($work, $after): void {
             $work($db);
-            $after?->__invoke();
+            if ($after !== null) {
+                $after();
+            }
         });
     }
 }

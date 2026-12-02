@@ -1,27 +1,25 @@
 <?php
 
 /**
- * Router script pour `php -S <host>:<ssePort> sse-entrypoint.php`.
+ * Router script for `php -S <host>:<ssePort> sse-entrypoint.php`.
  *
- * Lancé par LiveServerCommand via proc_open() avec les variables
- * d'environnement suivantes :
- *   ZARA_AUTOLOAD    → chemin absolu vers vendor/autoload.php
- *   ZARA_SIGNAL_PATH → chemin absolu vers le fichier signal
+ * Started by LiveServerCommand via proc_open() with these environment variables:
+ *   ZARA_AUTOLOAD    → absolute path to vendor/autoload.php
+ *   ZARA_SIGNAL_PATH → absolute path to the signal file
  */
 
 declare(strict_types=1);
 
-// Le SAPI cli-server (php -S) ne réinjecte pas les variables d'environnement
-// du processus dans $_SERVER pour le script routeur — seuls les champs CGI
-// de la requête HTTP y figurent. Il faut donc passer par getenv(), qui lui
-// voit bien l'environnement transmis via proc_open(). Attention : getenv()
-// renvoie false (pas null) en l'absence de variable, d'où les comparaisons
-// explicites plutôt qu'un simple ??.
+// The cli-server SAPI (php -S) does not copy process environment variables
+// into $_SERVER for the router script; it only contains the request's CGI
+// fields. Use getenv() instead, which can read the environment passed through
+// proc_open(). Note that getenv() returns false, not null, for missing values,
+// so use explicit comparisons rather than the null coalescing operator.
 $autoload = getenv('ZARA_AUTOLOAD');
 
 if ($autoload === false || $autoload === '' || !file_exists($autoload)) {
     http_response_code(500);
-    echo "Zara Live Server : autoloader introuvable ({$autoload})";
+    echo "Zara Live Server: autoloader not found ({$autoload})";
     exit(1);
 }
 
@@ -33,7 +31,9 @@ use Zara\Core\LiveServer\SseHandler;
 $signalPath = getenv('ZARA_SIGNAL_PATH');
 
 if ($signalPath === false || $signalPath === '') {
-    $signalPath = sys_get_temp_dir() . '/zara-reload.sig';
+    http_response_code(500);
+    echo 'Zara Live Server: signal path not found.';
+    exit(1);
 }
 
 (new SseHandler(new ChangeSignal($signalPath)))->handle();

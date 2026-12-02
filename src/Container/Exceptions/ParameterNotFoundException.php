@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Zara\Container\Exceptions;
 
-use Exception;  
+use Exception;
 
 class ParameterNotFoundException extends Exception
 {

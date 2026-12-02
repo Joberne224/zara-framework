@@ -39,7 +39,7 @@ final class AssetResolver implements AssetResolverInterface
         }
 
         $sanitized = str_replace("\0", '', $path);
-        
+
         // A leading slash means the path is relative to public/ itself.
         $isRootRelative = str_starts_with($sanitized, '/') || str_starts_with($sanitized, '\\');
 
@@ -82,7 +82,7 @@ final class AssetResolver implements AssetResolverInterface
 
     private function canonicalize(string $path): string
     {
-        $parts    = array_filter(explode(DIRECTORY_SEPARATOR, $path), 'strlen');
+        $parts    = array_filter(explode(DIRECTORY_SEPARATOR, $path), static fn(string $part): bool => $part !== '');
         $segments = [];
 
         foreach ($parts as $part) {

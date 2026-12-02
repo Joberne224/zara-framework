@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Zara\Database\Schema\Grammar\Postgres;
 
 use Zara\Database\Schema\Blueprint;
+use Zara\Database\Schema\ColumnType;
 use Zara\Database\Schema\ForeignKeyDefinition;
 use Zara\Database\Schema\IndexDefinition;
+use Zara\Database\Schema\Exception\UnsupportedSchemaOperationException;
 use Zara\Database\Schema\SchemaGrammarInterface;
 
 /**
@@ -28,6 +30,13 @@ final class PostgresGrammar implements SchemaGrammarInterface
             fn($column) => $this->columnCompiler->compile($column),
             $blueprint->getColumns(),
         );
+
+        if ($blueprint->getPrimaryColumns() !== []) {
+            $parts[] = 'PRIMARY KEY (' . implode(', ', array_map(
+                $this->quote(...),
+                $blueprint->getPrimaryColumns(),
+            )) . ')';
+        }
 
         foreach ($blueprint->getForeignKeys() as $foreignKey) {
             $parts[] = $this->foreignKeyClause($foreignKey);
@@ -54,6 +63,43 @@ final class PostgresGrammar implements SchemaGrammarInterface
 
         foreach ($blueprint->getColumns() as $column) {
             $statements[] = "ALTER TABLE {$table} ADD COLUMN " . $this->columnCompiler->compile($column);
+        }
+
+        foreach ($blueprint->getChangedColumns() as $change) {
+            $column = $change->column;
+            $original = $change->original;
+            if ((in_array($original->type, [ColumnType::Enum, ColumnType::Set], true)
+                    || in_array($column->type, [ColumnType::Enum, ColumnType::Set], true))
+                && ($original->type !== $column->type
+                    || $original->allowedValues !== $column->allowedValues)) {
+                throw new UnsupportedSchemaOperationException(
+                    "PostgreSQL cannot alter enum or set choices for \"{$original->name}\" through this operation."
+                );
+            }
+            $oldName = $this->quote($change->original->name);
+            $newName = $this->quote($column->name);
+            if ($change->original->name !== $column->name) {
+                $statements[] = "ALTER TABLE {$table} RENAME COLUMN {$oldName} TO {$newName}";
+            }
+            if ($change->original->type !== $column->type
+                || $change->original->length !== $column->length
+                || $change->original->precision !== $column->precision
+                || $change->original->scale !== $column->scale) {
+                $statements[] = "ALTER TABLE {$table} ALTER COLUMN {$newName} TYPE "
+                    . $this->columnCompiler->typeForAlter($column);
+            }
+            $statements[] = $column->isNullable()
+                ? "ALTER TABLE {$table} ALTER COLUMN {$newName} DROP NOT NULL"
+                : "ALTER TABLE {$table} ALTER COLUMN {$newName} SET NOT NULL";
+            if (!$change->preserveDefault) {
+                $statements[] = $column->hasDefault()
+                    ? "ALTER TABLE {$table} ALTER COLUMN {$newName} SET DEFAULT "
+                        . \Zara\Database\Schema\SchemaDefaultValue::format(
+                            $column->getDefault(),
+                            booleanAsWords: true,
+                        )
+                    : "ALTER TABLE {$table} ALTER COLUMN {$newName} DROP DEFAULT";
+            }
         }
 
         foreach ($blueprint->getDroppedColumns() as $columnName) {

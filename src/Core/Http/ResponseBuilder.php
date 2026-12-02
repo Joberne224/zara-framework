@@ -1,5 +1,4 @@
 <?php
-
 namespace Zara\Core\Http;
 
 use Zara\Core\Routing\Interfaces\RouteMatchInterface;
@@ -17,7 +16,7 @@ final class ResponseBuilder implements ResponseBuilderInterface
         private ControllerFactoryInterface $controllerFactory,
         private MethodInjectorInterface    $methodInjector,
     ) {}
-    
+
     public function handle(RouteMatchInterface $routeMatch, array $params): ResponseInterface
     {
         $callable = $routeMatch->hasController()
@@ -44,5 +43,5 @@ final class ResponseBuilder implements ResponseBuilderInterface
         }
 
         return $response;
-    }   
+    }
 }

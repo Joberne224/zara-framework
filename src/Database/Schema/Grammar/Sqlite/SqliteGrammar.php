@@ -41,6 +41,13 @@ final class SqliteGrammar implements SchemaGrammarInterface
             $blueprint->getColumns(),
         );
 
+        if ($blueprint->getPrimaryColumns() !== []) {
+            $parts[] = 'PRIMARY KEY (' . implode(', ', array_map(
+                $this->quote(...),
+                $blueprint->getPrimaryColumns(),
+            )) . ')';
+        }
+
         foreach ($blueprint->getForeignKeys() as $foreignKey) {
             $parts[] = $this->foreignKeyClause($foreignKey);
         }
@@ -54,6 +61,17 @@ final class SqliteGrammar implements SchemaGrammarInterface
 
         foreach ($blueprint->getIndexes() as $index) {
             $statements[] = $this->indexStatement($blueprint->table, $index, $ifNotExists);
+        }
+
+        foreach ($blueprint->getColumns() as $column) {
+            if ($column->type === \Zara\Database\Schema\ColumnType::Set) {
+                array_push($statements, ...$this->setTriggers(
+                    $blueprint->table,
+                    $column->name,
+                    $column->allowedValues,
+                    $ifNotExists,
+                ));
+            }
         }
 
         return $statements;
@@ -75,6 +93,12 @@ final class SqliteGrammar implements SchemaGrammarInterface
             // SQLite rejects both of these at the driver level with cryptic
             // errors; failing here turns them into the actionable message the
             // caller can actually fix ("give the column a default").
+            if ($column->isUnique()) {
+                throw new UnsupportedSchemaOperationException(
+                    "SQLite cannot add column \"{$column->name}\" with a UNIQUE constraint through ALTER TABLE. "
+                        . 'Declare it when creating the table instead.'
+                );
+            }
             if ($column->isAutoIncrement()) {
                 throw new UnsupportedSchemaOperationException(
                     "SQLite cannot add column \"{$column->name}\" through ALTER TABLE: an "
@@ -94,12 +118,57 @@ final class SqliteGrammar implements SchemaGrammarInterface
         }
 
         foreach ($blueprint->getDroppedColumns() as $columnName) {
+            $statements[] = 'DROP TRIGGER IF EXISTS ' . $this->quote($this->setTriggerName($blueprint->table, $columnName, 'insert'));
+            $statements[] = 'DROP TRIGGER IF EXISTS ' . $this->quote($this->setTriggerName($blueprint->table, $columnName, 'update'));
             // Requires SQLite >= 3.35.0.
             $statements[] = "ALTER TABLE {$table} DROP COLUMN " . $this->quote($columnName);
         }
 
+        foreach ($blueprint->getChangedColumns() as $change) {
+            $original = $change->original;
+            $column = $change->column;
+            if ($original->type !== $column->type
+                || $original->length !== $column->length
+                || $original->precision !== $column->precision
+                || $original->scale !== $column->scale
+                || $original->isNullable() !== $column->isNullable()
+                || $original->hasDefault() !== $column->hasDefault()
+                || $original->getDefault() !== $column->getDefault()
+                || $original->isUnique() !== $column->isUnique()
+                || $original->allowedValues !== $column->allowedValues
+                || $original->isUnsigned() !== $column->isUnsigned()
+                || $original->isAutoIncrement() !== $column->isAutoIncrement()
+                || $original->isPrimary() !== $column->isPrimary()) {
+                throw new UnsupportedSchemaOperationException(
+                    "SQLite cannot alter column properties for \"{$original->name}\" through native ALTER TABLE. Only renaming is supported; no table rebuild will be attempted."
+                );
+            }
+            if ($original->name === $column->name) {
+                throw new UnsupportedSchemaOperationException('SQLite column change must rename the column.');
+            }
+            $statements[] = "ALTER TABLE {$table} RENAME COLUMN "
+                . $this->quote($original->name) . ' TO ' . $this->quote($column->name);
+            if ($original->type === \Zara\Database\Schema\ColumnType::Set) {
+                foreach (['insert', 'update'] as $action) {
+                    $statements[] = 'DROP TRIGGER IF EXISTS '
+                        . $this->quote($this->setTriggerName($blueprint->table, $original->name, $action));
+                }
+                array_push($statements, ...$this->setTriggers(
+                    $blueprint->table,
+                    $column->name,
+                    $column->allowedValues,
+                ));
+            }
+        }
+
         foreach ($blueprint->getIndexes() as $index) {
             $statements[] = $this->indexStatement($blueprint->table, $index);
+        }
+
+        foreach ($blueprint->getColumns() as $column) {
+            if ($column->type === \Zara\Database\Schema\ColumnType::Set) {
+                array_push($statements, ...$this->setTriggers($blueprint->table, $column->name, $column->allowedValues));
+            }
         }
 
         return $statements;
@@ -145,6 +214,59 @@ final class SqliteGrammar implements SchemaGrammarInterface
     private function quote(string $identifier): string
     {
         return '"' . \Zara\Database\Schema\SchemaIdentifier::validate($identifier) . '"';
+    }
+
+    /**
+     * SQLite prohibits subqueries in CHECK constraints, so set membership is
+     * enforced with per-column triggers using json_each().
+     *
+     * @param list<string> $values
+     * @return list<string>
+     */
+    private function setTriggers(string $table, string $column, array $values, bool $ifNotExists = false): array
+    {
+        $tableName = $this->quote($table);
+        $columnName = $this->quote($column);
+        $allowed = implode(', ', array_map(
+            static fn(string $value): string => \Zara\Database\Schema\SchemaDefaultValue::format($value),
+            $values,
+        ));
+        $messages = [
+            'insert' => sprintf('Invalid choices for set column %s.%s', $table, $column),
+            'update' => sprintf('Invalid choices for set column %s.%s', $table, $column),
+        ];
+        $statements = [];
+
+        foreach (['insert' => 'INSERT', 'update' => 'UPDATE'] as $action => $event) {
+            $trigger = $this->quote($this->setTriggerName($table, $column, $action));
+            $newColumn = 'NEW.' . $columnName;
+            $statements[] = sprintf(
+                'CREATE TRIGGER ' . ($ifNotExists ? 'IF NOT EXISTS ' : '')
+                    . "%s BEFORE %s ON %s FOR EACH ROW WHEN %s IS NOT NULL BEGIN "
+                    . "SELECT CASE WHEN json_valid(%s) = 0 THEN RAISE(ABORT, %s) END; "
+                    . "SELECT CASE WHEN json_type(%s) <> 'array' THEN RAISE(ABORT, %s) END; "
+                    . "SELECT CASE WHEN EXISTS (SELECT 1 FROM json_each(%s) WHERE type <> 'text' OR value NOT IN (%s)) "
+                    . "THEN RAISE(ABORT, %s) END; END",
+                $trigger,
+                $event,
+                $tableName,
+                $newColumn,
+                $newColumn,
+                \Zara\Database\Schema\SchemaDefaultValue::format($messages[$action]),
+                $newColumn,
+                \Zara\Database\Schema\SchemaDefaultValue::format($messages[$action]),
+                $newColumn,
+                $allowed,
+                \Zara\Database\Schema\SchemaDefaultValue::format($messages[$action]),
+            );
+        }
+
+        return $statements;
+    }
+
+    private function setTriggerName(string $table, string $column, string $action): string
+    {
+        return 'zara_set_' . substr(hash('sha256', $table . "\0" . $column), 0, 24) . '_' . $action;
     }
 
     /**

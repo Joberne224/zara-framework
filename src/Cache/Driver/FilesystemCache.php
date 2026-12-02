@@ -140,7 +140,7 @@ final class FilesystemCache implements CacheInterface, CacheDiagnosticsInterface
         return $this->get($key, $miss) !== $miss;
     }
 
-    public function cleanupExpired(): ?int
+    public function cleanupExpired(): int
     {
         $deleted = 0;
         foreach (glob($this->directory . '/*.cache') ?: [] as $path) {
@@ -156,7 +156,7 @@ final class FilesystemCache implements CacheInterface, CacheDiagnosticsInterface
         return $deleted;
     }
 
-    public function getExpiredEntryCount(): ?int
+    public function getExpiredEntryCount(): int
     {
         $expired = 0;
         foreach (glob($this->directory . '/*.cache') ?: [] as $path) {

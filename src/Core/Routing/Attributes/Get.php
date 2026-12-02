@@ -18,21 +18,3 @@ final class Get extends Route
         parent::__construct($path, ['GET'], $name, $middlewares, $constraints);
     }
 }
-
-
-
-
-
-
-#[Attribute(Attribute::TARGET_METHOD | Attribute::IS_REPEATABLE)]
-final class Patch extends Route
-{
-    public function __construct(
-        string $path = '',
-        ?string $name = null,
-        array $middlewares = [],
-        array $constraints = []
-    ) {
-        parent::__construct($path, ['PATCH'], $name, $middlewares, $constraints);
-    }
-}

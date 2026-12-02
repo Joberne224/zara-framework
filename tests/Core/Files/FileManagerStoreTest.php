@@ -10,7 +10,9 @@ use Zara\Core\Files\File;
 use Zara\Core\Files\FileManager;
 use Zara\Core\Files\HttpUploadOriginChecker;
 use Zara\Core\Files\Interfaces\UploadOriginCheckerInterface;
+use Zara\Core\Files\SvgValidator;
 use Zara\Core\Storage\DiskInterface;
+use Zara\Core\Storage\Exceptions\UnwritableException;
 
 final class MemoryFileDisk implements DiskInterface
 {
@@ -18,6 +20,8 @@ final class MemoryFileDisk implements DiskInterface
     public array $files = [];
 
     public bool $failWrites = false;
+
+    public bool $failDeletes = false;
 
     public function read(string $path): string
     {
@@ -44,6 +48,10 @@ final class MemoryFileDisk implements DiskInterface
 
     public function delete(string $path): void
     {
+        if ($this->failDeletes) {
+            throw new UnwritableException($path);
+        }
+
         unset($this->files[$path]);
     }
 
@@ -135,6 +143,13 @@ try {
         );
     }
 
+    $failingDeleteDisk = new MemoryFileDisk();
+    $failingDeleteDisk->failDeletes = true;
+    expectFileManagerTest(
+        !(new FileManager($failingDeleteDisk, new StubUploadOriginChecker(true)))->delete('imports/invoice.pdf'),
+        'A storage exception while deleting was not reported as a failed delete.',
+    );
+
     expectFileManagerTest(
         !(new HttpUploadOriginChecker())->isUploaded($tmpPath),
         'The production upload-origin checker accepted a local test file.',
@@ -146,6 +161,44 @@ try {
     $webpStored = (new FileManager(new MemoryFileDisk(), new StubUploadOriginChecker(true)))
         ->store($webpFile, 'images');
     expectFileManagerTest($webpStored->mimeType === 'image/webp', 'A WebP upload was not accepted.');
+
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>';
+    file_put_contents($tmpPath, $svg);
+    $svgFile = new File('icon.svg', 'image/svg+xml', $tmpPath, UPLOAD_ERR_OK, strlen($svg));
+    $defaultManager = new FileManager(new MemoryFileDisk(), new StubUploadOriginChecker(true));
+    expectFileManagerTest(!$defaultManager->validate($svgFile), 'SVG was accepted without explicit configuration.');
+
+    $svgManager = new FileManager(
+        new MemoryFileDisk(),
+        new StubUploadOriginChecker(true),
+        allowedExtensions: ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'webp', 'svg'],
+    );
+    expectFileManagerTest($svgManager->validate($svgFile), 'A safe SVG was rejected when explicitly allowed.');
+    expectFileManagerTest((new SvgValidator())->isSafe($svg), 'A valid SVG failed direct validation.');
+    $storedSvg = $svgManager->store($svgFile, 'images');
+    expectFileManagerTest($storedSvg->mimeType === 'image/svg+xml', 'A configured safe SVG was not stored.');
+    expectFileManagerTest(
+        (new SvgValidator())->isSafe(
+            '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"/></defs><rect fill="url(#g)"/></svg>',
+        ),
+        'An SVG using an internal paint reference was rejected.',
+    );
+
+    foreach ([
+        '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.test/x.svg"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(https://example.test/x.svg#paint)"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/></svg>',
+        '<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg"/>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><style>@import url(https://example.test/x.css);</style></svg>',
+    ] as $unsafeSvg) {
+        expectFileManagerTest(!(new SvgValidator())->isSafe($unsafeSvg), 'Unsafe SVG content passed validation.');
+    }
+
+    file_put_contents($tmpPath, '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+    $unsafeSvgFile = new File('unsafe.svg', 'image/svg+xml', $tmpPath, UPLOAD_ERR_OK, filesize($tmpPath));
+    expectFileManagerTest(!$svgManager->validate($unsafeSvgFile), 'FileManager accepted unsafe SVG content.');
 } finally {
     unlink($tmpPath);
 }

@@ -13,9 +13,6 @@ use Zara\Container\Exceptions\ContainerException;
 
 final class DependencyValidator
 {
-    public function __construct(private ServiceRegistry $registry) {}
-
-
 /**
 * Early validation of services array (from config) to detect obvious issues.
 * Keeps the behavior lenient (no hard failure if class not instantiable).
@@ -38,9 +35,9 @@ final class DependencyValidator
         if (!is_string($classSpec)) {
             continue;
         }
-  
+
         $class = explode('::', $classSpec)[0];
-        if (!class_exists($class)) {      
+        if (!class_exists($class)) {
             throw new ContainerException("Container Error: Invalid class '$class' for service '$id'");
         }
 
@@ -64,11 +61,6 @@ final class DependencyValidator
             if ($this->isScalarType($typeName)) {
                 continue;
             }
-            // If the type is not scalar and not obviously resolvable, we keep lenient as original
-            // Optionally: throw here to enforce strict configs
-            // if (!$this->registry->hasDefinition($typeName) && !class_exists($typeName)) {
-            // throw new ContainerException("Container Error: Service '$typeName' required by '$id' not found in definitions");
-            // }
             }
         }
     }

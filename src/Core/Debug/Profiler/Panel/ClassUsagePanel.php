@@ -87,6 +87,7 @@ final class ClassUsagePanel implements PanelInterface
         return new RouteSnapshotStore($this->container->get($id));
     }
 
+    /** @return 'Application'|'Zara'|'ThirdParty' */
     private function categorize(string $class): string
     {
         $class = ltrim($class, '\\');

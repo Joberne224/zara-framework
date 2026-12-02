@@ -18,7 +18,7 @@ final class SessionIdentityStorage implements IdentityStorageInterface
 
     public function set(IdentityInterface $identity): void
     {
-        $this->session->regenerate(); 
+        $this->session->regenerate();
         $this->session->set(self::SESSION_KEY, $identity);
     }
 

@@ -89,7 +89,7 @@ final class DebugBarRenderer
             <div id="zdb-main" class="zdb-main">
                 <!-- Transparent resize handle along the top edge -->
                 <div id="zdb-resizer" class="zdb-resizer"></div>
-                
+
                 <div id="zdb-bar" class="zdb-bar">
                     <button class="zdb-brand" onclick="zdbTogglePanel()">
                         <span>⚡</span><span class="zdb-brand-label">Zara</span>
@@ -142,9 +142,9 @@ final class DebugBarRenderer
             box-sizing: border-box;
         }
 
-        #zdb-root { 
-            font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace; 
-            font-size: 12px; 
+        #zdb-root {
+            font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+            font-size: 12px;
             line-height: 1;
         }
 
@@ -209,12 +209,12 @@ final class DebugBarRenderer
         }
 
         /* Bar container */
-        .zdb-main { 
-            position: fixed; 
-            bottom: 0; 
-            left: 0; 
-            right: 0; 
-            z-index: var(--zdb-z); 
+        .zdb-main {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            z-index: var(--zdb-z);
             box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.5);
         }
 
@@ -234,31 +234,31 @@ final class DebugBarRenderer
             background: var(--zdb-purple);
         }
 
-        .zdb-bar { 
-            display: flex; 
-            align-items: center; 
+        .zdb-bar {
+            display: flex;
+            align-items: center;
             justify-content: space-between;
-            height: var(--zdb-bar-h); 
-            background: var(--zdb-bg); 
-            border-top: 1px solid var(--zdb-border); 
-            padding: 0 8px; 
-            gap: 6px; 
-            user-select: none; 
+            height: var(--zdb-bar-h);
+            background: var(--zdb-bg);
+            border-top: 1px solid var(--zdb-border);
+            padding: 0 8px;
+            gap: 6px;
+            user-select: none;
         }
 
-        #zdb-root .zdb-brand { 
-            display: inline-flex !important; 
-            align-items: center !important; 
+        #zdb-root .zdb-brand {
+            display: inline-flex !important;
+            align-items: center !important;
             justify-content: center !important;
-            gap: 5px; 
-            background: var(--zdb-purple); 
-            color: #fff; 
-            border-radius: 4px; 
-            padding: 0 10px !important; 
-            cursor: pointer; 
-            font-weight: 700; 
-            font-size: 12px; 
-            white-space: nowrap; 
+            gap: 5px;
+            background: var(--zdb-purple);
+            color: #fff;
+            border-radius: 4px;
+            padding: 0 10px !important;
+            cursor: pointer;
+            font-weight: 700;
+            font-size: 12px;
+            white-space: nowrap;
             flex: 0 0 auto;
             min-width: 68px;
             height: 26px;
@@ -267,13 +267,13 @@ final class DebugBarRenderer
         .zdb-brand-label { letter-spacing:.05em; display: inline-flex; align-items: center; line-height: 1; }
 
         /* Onglets : Scrollbar horizontale fine visible et centrage vertical */
-        .zdb-tabs { 
-            display: flex; 
-            align-items: center; 
-            gap: 4px; 
-            flex: 1; 
-            min-width: 0; 
-            overflow-x: auto; 
+        .zdb-tabs {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex: 1;
+            min-width: 0;
+            overflow-x: auto;
             overflow-y: hidden;
             height: 38px;
             scrollbar-width: thin;
@@ -293,18 +293,18 @@ final class DebugBarRenderer
             background: var(--zdb-purple);
         }
 
-        #zdb-root .zdb-tab { 
-            display: inline-flex !important; 
-            align-items: center !important; 
+        #zdb-root .zdb-tab {
+            display: inline-flex !important;
+            align-items: center !important;
             justify-content: center !important;
-            gap: 5px; 
-            background: none; 
-            border: none; 
-            color: var(--zdb-muted); 
-            cursor: pointer; 
-            padding: 0 8px !important; 
-            border-radius: 4px; 
-            white-space: nowrap; 
+            gap: 5px;
+            background: none;
+            border: none;
+            color: var(--zdb-muted);
+            cursor: pointer;
+            padding: 0 8px !important;
+            border-radius: 4px;
+            white-space: nowrap;
             transition: color .18s ease, background-color .18s ease, box-shadow .18s ease;
             flex-shrink: 0;
             height: 26px;
@@ -325,27 +325,27 @@ final class DebugBarRenderer
         .zdb-tab:focus-visible { outline:2px solid var(--zdb-purple); outline-offset:-2px; }
         .zdb-tab-icon { font-size:13px; display: inline-flex; align-items: center; line-height: 1; }
         .zdb-tab-label { display: inline-flex; align-items: center; line-height: 1; }
-        .zdb-tab-badge { 
-            border-radius: 10px; 
-            padding: 2px 7px; 
-            color: #fff; 
-            font-size: 10px; 
-            font-weight: 700; 
-            display: inline-flex; 
-            align-items: center; 
+        .zdb-tab-badge {
+            border-radius: 10px;
+            padding: 2px 7px;
+            color: #fff;
+            font-size: 10px;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
             line-height: 1;
         }
-        
-        .zdb-minimize { 
+
+        .zdb-minimize {
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
-            background: none; 
-            border: none; 
-            color: var(--zdb-muted); 
-            cursor: pointer; 
-            font-size: 14px; 
-            font-weight: bold; 
+            background: none;
+            border: none;
+            color: var(--zdb-muted);
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
             flex-shrink: 0;
             width: 26px;
             height: 26px;
@@ -355,12 +355,12 @@ final class DebugBarRenderer
         .zdb-minimize:hover { color:var(--zdb-text); background: var(--zdb-bg3); }
 
         /* Content panel */
-        .zdb-content { 
-            position: relative; 
-            background: var(--zdb-bg2); 
-            border-top: 1px solid var(--zdb-border); 
-            height: var(--zdb-content-h); 
-            overflow: hidden; 
+        .zdb-content {
+            position: relative;
+            background: var(--zdb-bg2);
+            border-top: 1px solid var(--zdb-border);
+            height: var(--zdb-content-h);
+            overflow: hidden;
         }
 
         .zdb-panel {
@@ -382,34 +382,34 @@ final class DebugBarRenderer
         @media (prefers-reduced-motion: reduce) {
             .zdb-tab, .zdb-panel { transition:none !important; animation:none !important; }
         }
-        .zdb-panel-header { 
-            display: flex; 
-            align-items: center; 
-            justify-content: space-between; 
-            padding: 8px 14px; 
-            background: var(--zdb-bg); 
-            border-bottom: 1px solid var(--zdb-border); 
+        .zdb-panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 14px;
+            background: var(--zdb-bg);
+            border-bottom: 1px solid var(--zdb-border);
             flex-shrink: 0;
             height: 32px;
         }
-        .zdb-panel-title { 
-            display: inline-flex; 
-            align-items: center; 
-            gap: 6px; 
-            font-weight: 700; 
-            color: var(--zdb-text); 
+        .zdb-panel-title {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-weight: 700;
+            color: var(--zdb-text);
             line-height: 1;
         }
         .zdb-panel-title > span { transform: translateY(1px); }
-        .zdb-close { 
+        .zdb-close {
             display: none !important;
             align-items: center !important;
             justify-content: center !important;
-            background: none; 
-            border: none; 
-            color: var(--zdb-muted); 
-            cursor: pointer; 
-            font-size: 13px; 
+            background: none;
+            border: none;
+            color: var(--zdb-muted);
+            cursor: pointer;
+            font-size: 13px;
             flex-shrink: 0;
             width: 26px;
             height: 26px;
@@ -420,11 +420,11 @@ final class DebugBarRenderer
         .zdb-close:hover { color:var(--zdb-text); background: var(--zdb-bg3); }
 
         /* Style de la scrollbar verticale pour le contenu des panneaux */
-        .zdb-panel-body { 
-            flex: 1; 
-            overflow-y: auto; 
-            padding: 12px 16px; 
-            color: var(--zdb-text); 
+        .zdb-panel-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px 16px;
+            color: var(--zdb-text);
             min-height: 0;
             font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
             font-size: 13px;

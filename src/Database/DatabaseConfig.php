@@ -22,7 +22,8 @@ final class DatabaseConfig
      * across drivers without carrying MySQL-specific syntax.
      *
      * @param string $host Database host (cannot be empty)
-     * @param string $dbname Database name (cannot be empty)
+     * @param string $dbname Database name. Empty is accepted only when
+     *        $allowEmptyDbname is explicitly enabled for a server-level connection.
      * @param string $username Database username (cannot be empty)
      * @param string $password Database password. Wrapped internally in a
      *        SensitiveValue — access the real value via $config->password->reveal(),
@@ -32,6 +33,7 @@ final class DatabaseConfig
      * @param array $options PDO connection options
      * @param string|null $sslCaPath Trusted CA certificate path for drivers that
      *        require verified TLS for remote connections.
+     * @param bool $allowEmptyDbname Explicit opt-in for drivers that support a connection without a default database.
      * @throws \InvalidArgumentException If any parameter is invalid
      */
     public function __construct(
@@ -43,9 +45,10 @@ final class DatabaseConfig
         string $charset = 'utf8mb4',
         array $options = [],
         ?string $sslCaPath = null,
+        bool $allowEmptyDbname = false,
     ) {
         $this->validateHost($host);
-        $this->validateDbname($dbname);
+        $this->validateDbname($dbname, $allowEmptyDbname);
         $this->validateUsername($username);
         $this->validatePort($port);
         $this->validateCharset($charset);
@@ -82,9 +85,13 @@ final class DatabaseConfig
      * Validate the database name parameter.
      * @throws \InvalidArgumentException
      */
-    private function validateDbname(string $dbname): void
+    private function validateDbname(string $dbname, bool $allowEmpty): void
     {
         if ($dbname === '') {
+            if ($allowEmpty) {
+                return;
+            }
+
             throw new \InvalidArgumentException('Database name cannot be empty');
         }
         if (preg_match('/[;=\s]/', $dbname)) {

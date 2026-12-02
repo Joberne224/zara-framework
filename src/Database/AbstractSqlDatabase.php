@@ -317,7 +317,17 @@ abstract class AbstractSqlDatabase implements DatabaseInterface
      */
     private function queryForLog(string $query): string
     {
-        return $this->logQueries ? $query : '[query text redacted]';
+        if (!$this->logQueries) {
+            return '[query text redacted]';
+        }
+
+        // Account-management statements can contain passwords as SQL literals
+        // because the server grammar does not accept bind markers there.
+        return preg_replace(
+            "/(IDENTIFIED\\s+BY|PASSWORD)\\s+'(?:''|\\\\.|[^'])*'/i",
+            '$1 [redacted]',
+            $query,
+        ) ?? '[query text redacted]';
     }
 
     /**

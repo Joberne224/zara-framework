@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Zara\Container;
 
+use Closure;
 use ReflectionFunction;
 use ReflectionMethod;
 use Zara\Container\Factory\ArgumentResolver;
@@ -35,19 +36,16 @@ final class MethodInjector implements MethodInjectorInterface
         $this->parameterResolver = new ParameterResolver($this->container, $argumentResolver);
     }
 
-    public function invoke(callable|array $callable, array $routeParams = []): mixed
+    public function invoke(callable $callable, array $routeParams = []): mixed
     {
-        if (is_array($callable)) {
-            [$classOrObject, $method] = $callable;
-            $object = is_string($classOrObject) ? $this->container->get($classOrObject) : $classOrObject;
-            $reflection = new ReflectionMethod($object, $method);
-            $args = $this->resolveMethodArgs($reflection, $routeParams);
-            return $reflection->invokeArgs($object, $args);
-        }
 
-        $reflection = new ReflectionFunction($callable(...));
-        $args = $this->resolveMethodArgs($reflection, $routeParams);
-        return $reflection->invokeArgs($args);
+        $reflection = match (true) {
+            is_array($callable) && is_object($callable[0]) => new ReflectionMethod($callable[0], $callable[1]),
+            is_object($callable) && !$callable instanceof Closure => new ReflectionMethod($callable, '__invoke'),
+            default => new ReflectionFunction($callable(...)),
+        };
+
+        return $callable(...$this->resolveMethodArgs($reflection, $routeParams));
     }
 
     private function resolveMethodArgs(
@@ -66,10 +64,9 @@ final class MethodInjector implements MethodInjectorInterface
                 errorContext: $this->describeTarget($reflection),
             );
         } catch (ContainerException $e) {
-            // Preserves the richer exception type expected by callers
-            // (Dispatcher/ControllerFactory), instead of leaking a generic
-            // ContainerException where ParameterResolutionException was
-            // the established contract.
+            // Preserves the richer exception type expected by callers,
+            // instead of leaking a generic ContainerException where
+            // ParameterResolutionException is the established contract.
             throw ParameterResolutionException::fromContainerException($reflection, $e);
         }
     }

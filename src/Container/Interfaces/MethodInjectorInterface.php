@@ -5,5 +5,5 @@ namespace Zara\Container\Interfaces;
 
 interface MethodInjectorInterface
 {
-    public function invoke(callable|array $callable, array $routeParams = []): mixed;
+    public function invoke(callable $callable, array $routeParams = []): mixed;
 }

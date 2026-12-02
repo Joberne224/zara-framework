@@ -1,0 +1,76 @@
+{% extends 'layouts/studio' %}
+{% block title %}Command center · Studio{% endblock %}
+{% block crumb %} commands{% endblock %}
+{% block status %}Zara Console · allowlisted{% endblock %}
+{% block body %}
+    <div class="command-heading">
+        <div>
+            <h1>Command center</h1>
+            <p>Run selected Zara development commands without leaving Studio.</p>
+        </div>
+        <span class="badge badge-editable">development only</span>
+    </div>
+
+    <div class="command-safety" role="note">
+        <strong>Controlled execution</strong>
+        <span>Only the commands listed here can run. Studio does not execute shell commands or accept command-line arguments.</span>
+    </div>
+
+    {% if formError is not empty %}
+        <div class="flash is-error" role="alert">{{ formError }}</div>
+    {% endif %}
+
+    <section class="command-grid" aria-label="Available Zara commands">
+        {% for command in commands %}
+            <article class="command-card">
+                <div class="command-card-heading">
+                    <div>
+                        <h2><code>{{ command.name }}</code></h2>
+                        <p>{{ command.description }}</p>
+                    </div>
+                    {% if command.mutating %}
+                        <span class="badge badge-readonly">changes cache</span>
+                    {% else %}
+                        <span class="badge">read-only</span>
+                    {% endif %}
+                </div>
+                <form method="post" action="{{ commandRunUrl }}" class="command-form">
+                    <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                    <input type="hidden" name="command" value="{{ command.name }}">
+                    {% if command.requiresConfirmation %}
+                        <label class="command-confirm">
+                            <input type="checkbox" name="confirm" value="yes" required>
+                            <span>I understand this clears generated cache files.</span>
+                        </label>
+                    {% endif %}
+                    <button class="btn {% if command.mutating %}btn-danger{% else %}btn-primary{% endif %}" type="submit">Run command</button>
+                </form>
+            </article>
+        {% endfor %}
+    </section>
+
+    {% if commandResult is not empty %}
+        <section class="command-result {% if commandResult.success %}is-success{% else %}is-error{% endif %}" aria-live="polite">
+            <div class="command-result-heading">
+                <div>
+                    <span class="field-hint">Command</span>
+                    <h2><code>{{ commandResult.name }}</code></h2>
+                </div>
+                {% if commandResult.success %}
+                    <span class="badge badge-editable">completed · exit {{ commandResult.exitCode }}</span>
+                {% else %}
+                    <span class="badge badge-readonly">failed · exit {{ commandResult.exitCode }}</span>
+                {% endif %}
+            </div>
+            <pre class="command-output">{% if commandResult.output is not empty %}{{ commandResult.output }}{% else %}(no output){% endif %}</pre>
+            {% if commandResult.truncated %}
+                <p class="field-hint">Output reached Studio's display limit.</p>
+            {% endif %}
+        </section>
+    {% else %}
+        <section class="command-result command-empty">
+            <h2>Command output</h2>
+            <p>Select an operation above to see its result here.</p>
+        </section>
+    {% endif %}
+{% endblock %}

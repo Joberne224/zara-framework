@@ -1,0 +1,56 @@
+{% extends 'layouts/studio' %}
+{% block title %}Tables · Studio{% endblock %}
+{% block status %}{{ dialect }} · {{ tableCount }} tables{% endblock %}
+{% block body %}
+    {% if databaseUnavailable %}
+        <div class="panel">
+            <h2>No Studio database connection</h2>
+            <p>Choose a database connection for this Studio session. Studio connects directly and does not read or change the application's <code>DB_NAME</code>.</p>
+            <a class="btn btn-primary" href="{{ connectionsUrl }}">Configure connection</a>
+        </div>
+    {% else %}
+    <div class="toolbar">
+        <a class="btn btn-primary" href="{{ createTableUrl }}">Create table</a>
+    </div>
+    {% if tables is empty %}
+        <p class="empty">No tables found in this database.</p>
+    {% endif %}
+    <ul class="tables">
+        {% for table in tables %}
+            <li>
+                <a href="{{ table.href }}">{{ table.name }}</a>
+                <a class="btn btn-small" href="{{ table.href }}">Browse data</a>
+                <a class="btn btn-small" href="{{ table.designerUrl }}">Design table</a>
+                <a class="btn btn-small" href="{{ table.columnsUrl }}">Manage columns</a>
+                <details class="table-schema">
+                    <summary>Edit column properties ({{ table.columns }})</summary>
+                    <ul class="table-schema-columns">
+                        {% for column in table.columnDetails %}
+                            <li>
+                                <span class="table-schema-name">{{ column.name }}</span>
+                                <code>{{ column.type }}</code>
+                                <span class="field-hint">{% if column.primary %}Primary key · {% endif %}{% if column.nullable %}Nullable{% else %}Not null{% endif %}</span>
+                                {% if column.editable %}<a class="btn btn-small" href="{{ column.editUrl }}">Edit properties</a>{% endif %}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </details>
+                <details>
+                    <summary>Delete table</summary>
+                    <form method="post" action="{{ table.dropUrl }}" class="stack">
+                        <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                        <label for="drop-confirmation-{{ table.name }}">Type <strong>{{ table.name }}</strong> to confirm</label>
+                        <input id="drop-confirmation-{{ table.name }}" name="confirmation" type="text" autocomplete="off" required>
+                        <button class="btn btn-small btn-danger" type="submit">Delete table and data</button>
+                    </form>
+                </details>
+                {% if table.editable %}
+                    <span class="badge badge-editable">read-write</span>
+                {% else %}
+                    <span class="badge badge-readonly">read-only</span>
+                {% endif %}
+            </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+{% endblock %}

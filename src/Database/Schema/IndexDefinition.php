@@ -1,5 +1,4 @@
 <?php
-//File: zara-framework/src/Database/Schema/IndexDefinition.php
 declare(strict_types=1);
 
 namespace Zara\Database\Schema;

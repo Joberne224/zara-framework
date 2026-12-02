@@ -81,7 +81,7 @@ final class ArgumentResolver
             }, $arg);
         }
 
-        if (str_starts_with($arg, 'tagged:') && !str_starts_with($arg, '!tagged:')) {
+        if (str_starts_with($arg, 'tagged:')) {
             throw new ContainerException(
                 "Container Error: Suspicious argument '" .
                 (is_int($index) ? "#$index" : (string)$index) .
@@ -112,9 +112,9 @@ final class ArgumentResolver
         if (!$this->container->has($serviceId)) {
             $this->registry->autoRegisterIfPossible($serviceId);
         }
-        
+
         return $this->container->get($serviceId);
-        
+
     }
 
     /**

@@ -7,6 +7,7 @@ use Zara\Entity\Casting\CasterRegistry;
 use Zara\Entity\Metadata\MetadataFactory;
 use Zara\Entity\Relation\Interfaces\RelationLoaderInterface;
 use Zara\Entity\Interfaces\HydratorInterface;
+use Zara\Entity\Relation\LazyRelation;
 
 final class AttributeHydrator implements HydratorInterface
 {
@@ -112,11 +113,16 @@ final class AttributeHydrator implements HydratorInterface
 
             $property = $reflection->getProperty($propertyName);
 
-            /** @var \Zara\Entity\Relation\LazyRelation $existing */
+            // A hand-built entity may hold null or leave the property uninitialized:
+            // there is no LazyRelation to resolve, so nothing to attach.
+            if (!$property->isInitialized($entity)) {
+                continue;
+            }
+
             $existing = $property->getValue($entity);
 
-            if ($existing->isLoaded()) {
-                continue; // Already resolved (used or preloaded earlier) — never overwritten
+            if (!$existing instanceof LazyRelation || $existing->isLoaded()) {
+                continue; // Not a lazy relation, or already resolved (used or preloaded earlier) — never overwritten
             }
 
             $fresh = $relation->buildLazyRelation($this->relationLoader, $ownerRow, $ownerId, $preloadedForRelation);
@@ -129,8 +135,16 @@ final class AttributeHydrator implements HydratorInterface
         $reflection = new \ReflectionClass($entity);
         $property = $reflection->getProperty($propertyName);
 
-        /** @var \Zara\Entity\Relation\LazyRelation $lazyRelation */
+        // A hand-built entity may hold null or leave the property uninitialized:
+        // nothing cached, nothing to invalidate.
+        if (!$property->isInitialized($entity)) {
+            return;
+        }
+
         $lazyRelation = $property->getValue($entity);
-        $lazyRelation->invalidate();
+
+        if ($lazyRelation instanceof LazyRelation) {
+            $lazyRelation->invalidate();
+        }
     }
 }

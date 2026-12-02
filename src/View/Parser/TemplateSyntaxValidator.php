@@ -22,6 +22,24 @@ use Zara\View\Exceptions\TemplateSyntaxException;
  * Client-side template syntax using `{{ }}` outside script/style blocks can
  * still collide with this syntax. An explicit escape syntax may be added if
  * that use case is needed.
+ *
+ * Fix applied: the delimiter scan below validated that every {{ }}, {% %} and
+ * {!! !!} tag is well-formed, but nothing checked that the *constructions*
+ * built from {% %} tags pair up: an {% if %} without {% endif %}, an orphan
+ * {% endfor %}, an {% else %} outside an if, or crossed nesting
+ * ({% if %}{% for %}{% endif %}{% endfor %}) all compiled silently into
+ * invalid PHP and surfaced only as a PHP parse error from the cached file —
+ * mapped back to a template line by TemplateEngine::mapCacheLineToTemplateLine,
+ * but with PHP's message instead of a structural one, and only at render
+ * time rather than at compile time. Two members of the family already failed
+ * loudly ({% endwith %} via ControlStructureParser's stack, {% block %} via
+ * BlockParser::matchEndblock); this validator now enforces the same contract
+ * for every construct, up front, with the original source line. The pairing
+ * pass is a generalized BlockParser::matchEndblock(): a single stack-based
+ * scan over {% %} tags, reusing the quote-aware findTagClose() so directives
+ * quoted inside string literals (`{% if x == 'a {% if %} b' %}`) cannot
+ * produce false positives. {% extends %} is positional, not structural, and
+ * stays BlockParser's business: it is ignored here.
  */
 final class TemplateSyntaxValidator implements ParserInterface
 {
@@ -37,6 +55,28 @@ final class TemplateSyntaxValidator implements ParserInterface
     /** Maximum character distance for associating an orphaned "}}" with a nearby unmatched brace. */
     private const NEARBY_BRACE_WINDOW = 40;
 
+    /**
+     * Constructs that open a pairing scope, mapped to the directive that
+     * closes it. Keys and values are matched case-insensitively (strtolower
+     * before lookup) because the existing pipeline is case-sensitive on the
+     * whole keyword but forgiving on its first letter ({% If %} compiles via
+     * the parsers' \s*if patterns only in lowercase, so both cases must fail
+     * identically here as well — which they do by not being in this table).
+     *
+     * @var array<string, string>
+     */
+    private const PAIRING = [
+        'if' => 'endif',
+        'for' => 'endfor',
+        'with' => 'endwith',
+        'block' => 'endblock',
+    ];
+
+    /**
+     * @var array<int, array{construct: string, position: int, sawElse: bool}>
+     */
+    private array $pairingStack = [];
+
     public function parse(string $content): string
     {
         $length = strlen($content);
@@ -46,6 +86,7 @@ final class TemplateSyntaxValidator implements ParserInterface
         $htmlQuote = null;
         $tagBuffer = '';
         $rawElement = null;
+        $currentAttribute = null;
 
         while ($i < $length) {
             $opener = $this->matchOpenerAt($content, $i);
@@ -57,7 +98,9 @@ final class TemplateSyntaxValidator implements ParserInterface
                     $htmlMode,
                     $htmlQuote,
                     $tagBuffer,
-                    $rawElement
+                    $rawElement,
+                    $currentAttribute,
+                    $opener
                 );
 
                 $closePos = $this->findTagClose(
@@ -111,14 +154,178 @@ final class TemplateSyntaxValidator implements ParserInterface
                 $htmlMode,
                 $htmlQuote,
                 $tagBuffer,
-                $rawElement
+                $rawElement,
+                $currentAttribute
             );
             if ($htmlMode !== 'text' || $rawElement !== null) {
                 $lastBrace = null;
             }
         }
 
+        $this->validatePairing($content);
+
         return $content;
+    }
+
+    /**
+     * Stack-based pairing scan over every {% %} directive tag.
+     *
+     * Runs after the delimiter scan, so every tag it sees is already known
+     * to be well-formed and closed; an unclosed tag simply ends the scan
+     * (the delimiter scan has already thrown for it). Tag bodies are located
+     * with the quote-aware findTagClose(), so a directive written inside a
+     * string literal of another directive's tag cannot masquerade as a real
+     * one.
+     */
+    private function validatePairing(string $content): void
+    {
+        $this->pairingStack = [];
+        $cursor = 0;
+
+        while (($open = strpos($content, '{%', $cursor)) !== false) {
+            $close = $this->findTagClose($content, $open + 2, '%}');
+            if ($close === false) {
+                // Already reported by the delimiter scan with the opener's
+                // own line and context; nothing structural left to check.
+                break;
+            }
+
+            $body = substr($content, $open + 2, $close - $open - 2);
+            $cursor = $close + 2;
+
+            if (preg_match('/^\s*([A-Za-z_][A-Za-z0-9_]*)/', $body, $match) !== 1) {
+                continue; // {% 123 %} and friends are not pairing constructs
+            }
+            $directive = strtolower($match[1]);
+
+            $this->consumeDirective($content, $directive, $open);
+        }
+
+        if ($this->pairingStack === []) {
+            return;
+        }
+
+        $unclosed = $this->pairingStack[0];
+        $closer = self::PAIRING[$unclosed['construct']];
+        throw $this->syntaxError(
+            $content,
+            $unclosed['position'],
+            "Unmatched {% {$unclosed['construct']} %} tag: no corresponding {% {$closer} %} found later in the file."
+        );
+    }
+
+    private function consumeDirective(string $content, string $directive, int $position): void
+    {
+        if (isset(self::PAIRING[$directive])) {
+            $this->pairingStack[] = [
+                'construct' => $directive,
+                'position' => $position,
+                'sawElse' => false,
+            ];
+
+            return;
+        }
+
+        if ($directive === 'endif' || $directive === 'endfor' || $directive === 'endwith' || $directive === 'endblock') {
+            $this->assertCloses($content, $directive, $position);
+
+            return;
+        }
+
+        if ($directive === 'elseif') {
+            if ($this->topConstruct() !== 'if') {
+                throw $this->syntaxError(
+                    $content,
+                    $position,
+                    "Misplaced {% elseif %} tag: it must appear inside an open {% if %} block, after {% if %} or another {% elseif %}."
+                );
+            }
+            if ($this->topSawElse()) {
+                throw $this->syntaxError(
+                    $content,
+                    $position,
+                    'Misplaced {% elseif %} tag: it cannot follow {% else %} in the same {% if %} block.'
+                );
+            }
+
+            return;
+        }
+
+        if ($directive === 'else') {
+            if ($this->topConstruct() !== 'if') {
+                throw $this->syntaxError(
+                    $content,
+                    $position,
+                    'Misplaced {% else %} tag: it must appear inside an open {% if %} block. Note that {% for %} has no {% else %} branch in this engine.'
+                );
+            }
+            if ($this->topSawElse()) {
+                throw $this->syntaxError(
+                    $content,
+                    $position,
+                    'Misplaced {% else %} tag: an {% if %} block may contain only one {% else %}.'
+                );
+            }
+            $this->markTopSawElse();
+
+            return;
+        }
+    }
+
+    /**
+     * Asserts that an {% endX %} directive matches the innermost open
+     * construct, so crossed nesting ({% if %}{% for %}{% endif %}{% endfor %})
+     * fails at compile time with the offending tag's own line, rather than
+     * compiling silently into invalid PHP.
+     */
+    private function assertCloses(string $content, string $directive, int $position): void
+    {
+        if ($this->pairingStack === []) {
+            throw $this->syntaxError(
+                $content,
+                $position,
+                "Orphan {% {$directive} %} tag: no open construct to close."
+            );
+        }
+
+        $expectedOpener = array_search($directive, self::PAIRING, true);
+        $top = $this->pairingStack[count($this->pairingStack) - 1];
+        if ($top['construct'] !== $expectedOpener) {
+            throw $this->syntaxError(
+                $content,
+                $position,
+                sprintf(
+                    'Mismatched {% %} tags: {% endif %}-style closer {% %s} found while the innermost open construct is a {% %s %} opened earlier in the file.',
+                    $directive,
+                    $top['construct']
+                )
+            );
+        }
+
+        array_pop($this->pairingStack);
+    }
+
+    private function topConstruct(): ?string
+    {
+        if ($this->pairingStack === []) {
+            return null;
+        }
+
+        return $this->pairingStack[count($this->pairingStack) - 1]['construct'];
+    }
+
+    private function topSawElse(): bool
+    {
+        if ($this->pairingStack === []) {
+            return false;
+        }
+
+        return $this->pairingStack[count($this->pairingStack) - 1]['sawElse'];
+    }
+
+    private function markTopSawElse(): void
+    {
+        $this->pairingStack[count($this->pairingStack) - 1]['sawElse'] = true;
     }
 
     private function assertSafeTemplateContext(
@@ -127,7 +334,9 @@ final class TemplateSyntaxValidator implements ParserInterface
         string $htmlMode,
         ?string $htmlQuote,
         string $tagBuffer,
-        ?string $rawElement
+        ?string $rawElement,
+        ?string $currentAttribute = null,
+        ?array $opener = null
     ): void
     {
         if ($rawElement !== null) {
@@ -142,16 +351,25 @@ final class TemplateSyntaxValidator implements ParserInterface
             return;
         }
 
-        if (preg_match('/\bon[a-z0-9_-]+\s*=|\bstyle\s*=/i', $tagBuffer)) {
-            throw $this->syntaxError($content, $position, 'Dynamic output is not allowed in event-handler or style attributes.');
+        // Check if we're currently inside an event-handler or style attribute value
+        if ($currentAttribute !== null && $htmlQuote !== null) {
+            if (preg_match('/^on[a-z0-9_-]+$/i', $currentAttribute) || $currentAttribute === 'style') {
+                throw $this->syntaxError($content, $position, 'Dynamic output is not allowed in event-handler or style attributes.');
+            }
         }
 
-        if ($htmlQuote === null) {
-            throw $this->syntaxError(
-                $content,
-                $position,
-                'Dynamic output inside an HTML tag must be placed in a quoted attribute value.'
-            );
+        // Template directives ({% ... %}) are allowed even outside quoted attributes
+        // as they are used for structural control like {% if %}checked{% endif %}
+        // But template expressions ({{ ... }}) must be in quoted attribute values
+        if ($opener !== null && $opener['open'] === '{') {
+            // This is a {{ }} expression, not a {% %} directive
+            if ($htmlQuote === null) {
+                throw $this->syntaxError(
+                    $content,
+                    $position,
+                    'Dynamic output inside an HTML tag must be placed in a quoted attribute value.'
+                );
+            }
         }
     }
 
@@ -203,7 +421,8 @@ final class TemplateSyntaxValidator implements ParserInterface
         string &$mode,
         ?string &$quote,
         string &$tagBuffer,
-        ?string &$rawElement
+        ?string &$rawElement,
+        ?string &$currentAttribute = null
     ): int {
         if ($mode === 'comment') {
             if (substr($content, $position, 3) === '-->') {
@@ -223,6 +442,7 @@ final class TemplateSyntaxValidator implements ParserInterface
                 $mode = 'tag';
                 $quote = null;
                 $tagBuffer = '';
+                $currentAttribute = null;
                 return 1;
             }
 
@@ -237,6 +457,7 @@ final class TemplateSyntaxValidator implements ParserInterface
         if ($quote !== null) {
             if ($char === $quote) {
                 $quote = null;
+                $currentAttribute = null;
             }
             $tagBuffer .= $char;
             return 1;
@@ -250,12 +471,16 @@ final class TemplateSyntaxValidator implements ParserInterface
 
         if ($char !== '>') {
             $tagBuffer .= $char;
+            // Track current attribute name when we see attribute= pattern
+            if ($currentAttribute === null && preg_match('/\b([a-z0-9_-]+)\s*=$/i', $tagBuffer, $m)) {
+                $currentAttribute = strtolower($m[1]);
+            }
             return 1;
         }
 
-        if (preg_match('/^\\s*\\/?\\s*([A-Za-z][A-Za-z0-9:-]*)\\b/', $tagBuffer, $match)) {
+        if (preg_match('/^\s*\/?\s*([A-Za-z][A-Za-z0-9:-]*)\b/', $tagBuffer, $match)) {
             $tagName = strtolower($match[1]);
-            $isClosing = preg_match('/^\\s*\\//', $tagBuffer) === 1;
+            $isClosing = preg_match('/^\s*\//', $tagBuffer) === 1;
             if (!$isClosing && in_array($tagName, ['script', 'style'], true)) {
                 $rawElement = $tagName;
             } elseif ($isClosing && $tagName === $rawElement) {
@@ -265,6 +490,7 @@ final class TemplateSyntaxValidator implements ParserInterface
 
         $tagBuffer = '';
         $mode = 'text';
+        $currentAttribute = null;
         return 1;
     }
 
@@ -272,7 +498,7 @@ final class TemplateSyntaxValidator implements ParserInterface
     {
         $tail = substr($content, $position, 16);
 
-        return preg_match('/^<(?:\\/?[A-Za-z]|!--|\\?)/', $tail) === 1;
+        return preg_match('/^<(?:\/?[A-Za-z]|!--|\?)/', $tail) === 1;
     }
 
     /**

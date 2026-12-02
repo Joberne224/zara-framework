@@ -1,8 +1,12 @@
 <?php
-//File: zara-framework/src/Database/DatabaseInterface.php
 declare(strict_types=1);
 
 namespace Zara\Database;
+
+use Zara\Database\Exceptions\ConnectionException;
+use Zara\Database\Exceptions\InvalidIdentifierException;
+use Zara\Database\Exceptions\QueryException;
+use Zara\Database\Exceptions\TransactionException;
 
 /**
  * Interface for database operations.

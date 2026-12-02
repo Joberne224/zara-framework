@@ -1,5 +1,4 @@
 <?php
-//File: zara-framework/src/Database/Schema/ColumnType.php
 declare(strict_types=1);
 
 namespace Zara\Database\Schema;
@@ -22,4 +21,10 @@ enum ColumnType
     case DateTime;
     case Date;
     case Json;
+    case Enum;
+    case Set;
+    case Binary;
+    case Blob;
+    case Geometry;
+    case Geography;
 }

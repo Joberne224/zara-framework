@@ -28,9 +28,9 @@ final class ServeCommand extends Command
         $this->addOption('port', 'p', InputOption::VALUE_OPTIONAL, 'Server port', self::DEFAULT_PORT);
         $this->addOption('open', 'o', InputOption::VALUE_NONE, 'Open the home page in the browser when the server starts');
     }
-    
+
     protected function execute(InputInterface $input, OutputInterface $output): int
-    {   
+    {
         $io   = new SymfonyStyle($input, $output);
         $host = (string) $input->getOption('host');
         $port = (string) $input->getOption('port');

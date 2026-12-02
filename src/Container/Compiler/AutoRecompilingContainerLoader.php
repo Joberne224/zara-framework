@@ -5,7 +5,6 @@ namespace Zara\Container\Compiler;
 
 use Zara\Container\ParameterBag;
 use Zara\Container\ServiceRegistry;
-use Zara\Container\ReflectionCache;
 use Zara\Container\Compiler\Interfaces\ContainerLoaderInterface;
 
 /**
@@ -28,7 +27,6 @@ final class AutoRecompilingContainerLoader implements ContainerLoaderInterface
         private ContainerCompiler $compiler,
         private CompiledContainerWriter $writer,
         private ServiceRegistry $registry,
-        private ReflectionCache $reflectionCache,
     ) {}
 
     public function load(string $compiledPath, int $sourceMtime, ParameterBag $parameters, ?string $expectedFingerprint = null): CompiledFactoryInterface

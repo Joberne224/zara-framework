@@ -10,7 +10,7 @@ use Zara\Core\Http\Interfaces\ResponseInterface;
 use Zara\Core\Routing\Interfaces\RouterInterface;
 use Zara\View\Interfaces\ViewInterface;
 
-abstract class AbstractController 
+abstract class AbstractController
 {
     /**
      * @var ViewInterface View object
@@ -25,7 +25,7 @@ abstract class AbstractController
         $this->router = $router;
     }
 
-    protected function url(string $routeName, array $parameters = []): string 
+    protected function url(string $routeName, array $parameters = []): string
     {
         return $this->router->route($routeName, $parameters);
     }
@@ -64,8 +64,8 @@ abstract class AbstractController
 
     final protected function error(
         string $template,
-        string $message, 
-        int $statusCode = HttpStatusCode::INTERNAL_SERVER_ERROR, 
+        string $message,
+        int $statusCode = HttpStatusCode::INTERNAL_SERVER_ERROR,
         bool $json= false
     ): ResponseInterface {
         if ($json) {
@@ -73,9 +73,9 @@ abstract class AbstractController
         }
 
         return $this->render(
-            $template, 
+            $template,
             ['message' => $message, 'status' => $statusCode],
             $statusCode
         );
-    }   
+    }
 }

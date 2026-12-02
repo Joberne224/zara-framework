@@ -30,7 +30,11 @@ final class ColumnCompiler
         }
 
         $sql = $this->quote($column->name) . ' ' . $this->type($column);
-        $sql .= $column->isNullable() ? ' NULL' : ' NOT NULL';
+        if ($column->isPrimary()) {
+            $sql .= ' PRIMARY KEY';
+        } else {
+            $sql .= $column->isNullable() ? ' NULL' : ' NOT NULL';
+        }
 
         if ($column->hasDefault()) {
             $sql .= ' DEFAULT ' . $this->formatDefault($column->getDefault());
@@ -42,6 +46,11 @@ final class ColumnCompiler
 
         // SQLite has no "UNSIGNED" equivalent (dynamic typing), so this
         // modifier is silently ignored, as it is on Postgres.
+
+        if ($column->type === ColumnType::Enum) {
+            $sql .= ' CHECK (' . $this->quote($column->name) . ' IN ('
+                . $this->formatAllowedValues($column->allowedValues) . '))';
+        }
 
         return $sql;
     }
@@ -59,12 +68,27 @@ final class ColumnCompiler
             ColumnType::DateTime => 'DATETIME',
             ColumnType::Date => 'DATE',
             ColumnType::Json => 'TEXT',
+            ColumnType::Enum => 'TEXT',
+            ColumnType::Set => 'TEXT',
+            ColumnType::Binary, ColumnType::Blob => 'BLOB',
+            ColumnType::Geometry, ColumnType::Geography => throw new \LogicException(
+                'SQLite geometry and geography columns require a spatial extension, which Studio does not configure.'
+            ),
         };
     }
 
     private function formatDefault(mixed $value): string
     {
         return \Zara\Database\Schema\SchemaDefaultValue::format($value);
+    }
+
+    /** @param list<string> $values */
+    private function formatAllowedValues(array $values): string
+    {
+        return implode(', ', array_map(
+            static fn(string $value): string => \Zara\Database\Schema\SchemaDefaultValue::format($value),
+            $values,
+        ));
     }
 
     private function quote(string $identifier): string

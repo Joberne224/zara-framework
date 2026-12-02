@@ -4,51 +4,55 @@ declare(strict_types=1);
 
 namespace Zara\Core\LiveServer;
 
-use Closure;
-use Zara\Core\Http\Request;
-use Zara\Core\Http\Response;
+use Zara\Core\Http\Interfaces\MiddlewareInterface;
+use Zara\Core\Http\Interfaces\RequestInterface;
+use Zara\Core\Http\Interfaces\ResponseInterface;
 
 /**
- * Middleware Zara : intercepte les réponses HTML et y injecte
- * le script de live reload via LiveReloadInjector.
+ * Intercepts HTML responses and injects the live reload script.
  *
- * À enregistrer uniquement en environnement de développement.
+ * Register this middleware only in development environments.
  */
-final class LiveReloadMiddleware
+final class LiveReloadMiddleware implements MiddlewareInterface
 {
     public function __construct(
         private readonly LiveReloadInjector $injector
     ) {}
 
     /**
-     * Traite la requête et injecte le script si la réponse est du HTML.
-     * Utilise le pattern classique des pipelines de middlewares (Request, Closure).
+     * Processes the request and injects the script when the response is HTML.
      */
-    public function handle(Request $request, Closure $next): Response
+    public function handle(RequestInterface $request, callable $next): ResponseInterface
     {
-        /** @var Response $response */
         $response = $next($request);
 
-        if (!$this->isHtmlResponse($response)) {
+        if (
+            getenv('ZARA_LIVE_SERVER') !== '1'
+            || !$response instanceof ResponseInterface
+            || !$this->isHtmlResponse($response)
+        ) {
             return $response;
         }
 
-        $original = $response->getBody();
-        $injected = $this->injector->inject($original);
+        $injected = $this->injector->inject((string) $response->getBody());
+        $hadContentLength = $response->getHeader('Content-Length') !== null;
 
-        // Utilisation de la mutabilité fluide de l'objet Response de Zara
-        return $response
-            ->setBody($injected)
-            ->setHeader('Content-Length', (string) strlen($injected));
+        // Responses are immutable: withBody() drops the old Content-Length,
+        // so restore it only when it was present.
+        $response = $response->withBody($injected);
+
+        return $hadContentLength
+            ? $response->withHeader('Content-Length', (string) strlen($injected))
+            : $response;
     }
 
     /**
-     * Vérifie si la réponse contient du contenu HTML.
+     * Checks whether the response contains HTML content.
      */
-    private function isHtmlResponse(Response $response): bool
+    private function isHtmlResponse(ResponseInterface $response): bool
     {
         $contentType = $response->getHeader('Content-Type') ?? '';
-        
+
         return str_contains($contentType, 'text/html');
     }
 }

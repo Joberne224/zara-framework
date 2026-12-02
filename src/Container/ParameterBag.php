@@ -49,25 +49,35 @@ final class ParameterBag
     }
     $seen[$id] = true;
 
-    $value = $this->parameters[$id];
+    return $this->resolveValue($this->parameters[$id], $seen);
+}
 
-    if (is_string($value) && str_contains($value, '%')) {
-        // Pure, isolated placeholder (e.g. '%env(int:DB_PORT)%'): preserve
-        // the resolved type (int/bool/float) instead of forcing it back to
-        // string via preg_replace_callback's string-only return contract.
+    private function resolveValue(mixed $value, array $seen): mixed
+    {
+        if (is_array($value)) {
+            $resolved = [];
+            foreach ($value as $key => $item) {
+                $resolved[$key] = $this->resolveValue($item, $seen);
+            }
+
+            return $resolved;
+        }
+
+        if (!is_string($value) || !str_contains($value, '%')) {
+            return $value;
+        }
+
+        // Pure, isolated placeholders preserve the resolved value type.
         if (str_starts_with($value, '%') && str_ends_with($value, '%') && substr_count($value, '%') === 2) {
             return $this->resolve(substr($value, 1, -1), $seen);
         }
 
-        // Mixed string (e.g. 'mysql:host=%env(DB_HOST)%;port=%env(int:DB_PORT)%'):
-        // interpolation necessarily produces a string.
+        // Mixed strings necessarily produce a string after interpolation.
         return preg_replace_callback('/%([^%]+)%/', function ($matches) use ($seen) {
-            return (string)$this->resolve($matches[1], $seen);
+            return (string) $this->resolve($matches[1], $seen);
         }, $value);
     }
 
-    return $value;
-}
     private function isEnvReference(string $id): bool
     {
         return str_starts_with($id, 'env(') && str_ends_with($id, ')');

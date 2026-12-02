@@ -1,0 +1,98 @@
+{% extends 'layouts/studio' %}
+{% block title %}Database connection · Studio{% endblock %}
+{% block crumb %} connection{% endblock %}
+{% block status %}{% if connected %}{{ profile.driver }} · {{ profile.database }}{% else %}no database selected{% endif %}{% endblock %}
+{% block body %}
+    <style>
+        #driver{padding-right:32px}
+    </style>
+    <div class="database-heading">
+        <div>
+            <h1>Connect Studio to a database</h1>
+            <p>This connection is independent of the application's DB_NAME and lasts only for this Studio session.</p>
+        </div>
+        {% if connected %}
+            <a class="btn" href="{{ tablesUrl }}">Open table browser</a>
+        {% endif %}
+    </div>
+
+    <section class="panel" style="max-width:900px">
+        <form method="post" action="{{ connectUrl }}" class="stack">
+            <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+            <label class="field">
+                <span class="field-name">Driver</span>
+                <span class="field-control">
+                    <select name="driver" id="driver" data-current="{{ profile.driver }}">
+                        <option value="mysql">MySQL</option>
+                        <option value="postgres">PostgreSQL</option>
+                        <option value="sqlite">SQLite</option>
+                    </select>
+                </span>
+                <span class="field-hint">Credentials are held in the server-side session, never in the URL or environment.</span>
+            </label>
+            <label class="field server-field">
+                <span class="field-name">Host</span>
+                <span class="field-control"><input name="host" value="{{ profile.host }}" autocomplete="off"></span>
+                <span class="field-hint">For a local server, use localhost or 127.0.0.1.</span>
+            </label>
+            <label class="field server-field">
+                <span class="field-name">Port</span>
+                <span class="field-control"><input name="port" inputmode="numeric" value="{{ profile.port }}" placeholder="3306"></span>
+                <span class="field-hint">MySQL: 3306 · PostgreSQL: 5432.</span>
+            </label>
+            <label class="field">
+                <span class="field-name">Database name / SQLite file</span>
+                <span class="field-control"><input name="database" value="{{ profile.database }}" required autocomplete="off"></span>
+                <span class="field-hint">SQLite files must be within the project directory; in-memory databases are not persistent in Studio.</span>
+            </label>
+            <label class="field server-field">
+                <span class="field-name">Username</span>
+                <span class="field-control"><input name="username" value="{{ profile.username }}" autocomplete="username"></span>
+                <span class="field-hint">Use a database account with only the privileges you need.</span>
+            </label>
+            <label class="field server-field">
+                <span class="field-name">Password</span>
+                <span class="field-control"><input type="password" name="password" autocomplete="new-password"></span>
+                <span class="field-hint">{% if connected %}Leave blank to reuse the current password for the same connection.{% else %}An empty password is allowed when the database account requires none.{% endif %}</span>
+            </label>
+            <label class="field server-field">
+                <span class="field-name">TLS CA certificate</span>
+                <span class="field-control"><input name="ssl_ca" value="{{ profile.ssl_ca }}" autocomplete="off"></span>
+                <span class="field-hint">Required for remote MySQL and PostgreSQL connections; certificate verification stays enabled.</span>
+            </label>
+            <div class="toolbar">
+                <button class="btn btn-primary" type="submit">Test and connect</button>
+                {% if connected %}
+                    <a class="btn" href="{{ indexUrl }}">Cancel</a>
+                {% endif %}
+            </div>
+        </form>
+        {% if connected %}
+            <form method="post" action="{{ disconnectUrl }}" class="toolbar">
+                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <button class="btn btn-danger" type="submit">Disconnect and clear session credentials</button>
+            </form>
+        {% endif %}
+    </section>
+    <script>
+        (() => {
+            const driver = document.getElementById('driver');
+            const serverFields = document.querySelectorAll('.server-field');
+            const port = document.querySelector('input[name="port"]');
+            driver.value = driver.dataset.current || 'mysql';
+            const update = () => {
+                const sqlite = driver.value === 'sqlite';
+                serverFields.forEach((field) => {
+                    field.classList.toggle('is-disabled', sqlite);
+                    field.querySelectorAll('input, select, textarea').forEach((control) => {
+                        control.disabled = sqlite;
+                        control.setAttribute('aria-disabled', sqlite ? 'true' : 'false');
+                    });
+                });
+                if (port.value === '') port.placeholder = driver.value === 'postgres' ? '5432' : '3306';
+            };
+            driver.addEventListener('change', update);
+            update();
+        })();
+    </script>
+{% endblock %}

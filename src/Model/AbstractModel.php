@@ -19,7 +19,7 @@ use Zara\Entity\Casting\ValueCasterInterface;
  * Do not "encapsulate" this further.
  */
 abstract class AbstractModel
-{   
+{
     /**
      * @var array<class-string, array<string, array{property: \ReflectionProperty, caster: class-string<ValueCasterInterface>|null}>>
      */

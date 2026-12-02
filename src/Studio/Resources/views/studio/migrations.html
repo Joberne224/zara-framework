@@ -1,0 +1,80 @@
+{% extends 'layouts/studio' %}
+{% block title %}Migrations · Studio{% endblock %}
+{% block status %}{{ appliedCount }} applied · {{ pendingCount }} pending{% endblock %}
+{% block body %}
+    <div class="toolbar">
+        <span class="chip">database/migrations · runner: <b>migrate()</b> / <b>rollback()</b></span>
+    </div>
+
+    <div class="panel" style="margin-bottom:14px;">
+        <h2>Run migrations</h2>
+        {% if pending is empty %}
+            <p class="empty">Nothing to migrate — everything on disk is applied.</p>
+        {% else %}
+            <table class="grid">
+                <thead><tr><th>Pending migration</th></tr></thead>
+                <tbody>
+                {% for migration in pending %}
+                    <tr><td class="key">{{ migration }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            <form method="post" action="{{ runUrl }}" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <input type="text" name="confirmation" placeholder='type "migrate" to confirm' autocomplete="off">
+                <button class="btn btn-primary" type="submit">Apply pending</button>
+            </form>
+        {% endif %}
+    </div>
+
+    <div class="panel" style="margin-bottom:14px;">
+        <h2>Rollback preview (last batch)</h2>
+        {% if rollbackPreview is empty %}
+            <p class="empty">No applied batch to roll back.</p>
+        {% else %}
+            <table class="grid">
+                <thead><tr><th>Will run down()</th></tr></thead>
+                <tbody>
+                {% for migration in rollbackPreview %}
+                    <tr><td class="key">{{ migration }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            <form method="post" action="{{ rollbackUrl }}" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <input type="text" name="confirmation" placeholder='type "rollback" to confirm' autocomplete="off">
+                <button class="btn btn-danger" type="submit">Roll back last batch</button>
+            </form>
+        {% endif %}
+    </div>
+
+    <div class="panel" style="margin-bottom:14px;">
+        <h2>Applied ({{ appliedCount }})</h2>
+        {% if appliedRows is empty %}
+            <p class="empty">No migration has been applied yet.</p>
+        {% else %}
+            <table class="grid">
+                <thead><tr><th>Migration</th><th>Batch</th><th>Applied at</th></tr></thead>
+                <tbody>
+                {% for row in appliedRows %}
+                    <tr>
+                        <td class="key">{{ row.migration }}</td>
+                        <td>{{ row.batch }}</td>
+                        <td>{{ row.applied_at }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        {% endif %}
+    </div>
+
+    <div class="panel">
+        <h2>Generate a migration</h2>
+        <form method="post" action="{{ generateUrl }}" style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+            <input type="text" name="name" placeholder="create users table" autocomplete="off">
+            <button class="btn" type="submit">Create file</button>
+        </form>
+        <p class="empty" style="padding:8px 0 0;">Creates a skeleton in <code>database/migrations/</code>, like <code>make:migration</code>.</p>
+    </div>
+{% endblock %}

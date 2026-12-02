@@ -74,7 +74,7 @@ final class ConfigLoader
         $this->logger->debug("Loaded configuration from '$file' (cache: " . ($fromCache ? 'yes' : 'no') . ').');
 
         $config = $configData['data'] ?? $configData;
-        
+
         // Delegate parameter and service processing to the dedicated processor.
         $this->processor->process($config, $validator, $file);
     }

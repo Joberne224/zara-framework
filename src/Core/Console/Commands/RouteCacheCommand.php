@@ -32,7 +32,7 @@ final class RouteCacheCommand extends Command
         }
 
         try {
-            $this->router->load($this->routesFile);
+            $this->router->reload($this->routesFile);
             $this->router->compile();
         } catch (RuntimeException $e) {
             $io->error($e->getMessage());

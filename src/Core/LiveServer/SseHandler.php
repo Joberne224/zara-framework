@@ -5,23 +5,23 @@ declare(strict_types=1);
 namespace Zara\Core\LiveServer;
 
 /**
- * Gère la connexion Server-Sent Events côté serveur.
+ * Handles the server-side Server-Sent Events connection.
  *
- * Utilisé comme router script de `php -S` (via sse-entrypoint.php).
- * Toutes les requêtes arrivant sur le port SSE passent ici et reçoivent
- * un flux d'événements text/event-stream.
+ * Used as the `php -S` router script (via sse-entrypoint.php).
+ * All requests to the SSE port are handled here and receive a
+ * text/event-stream response.
  */
 final class SseHandler
 {
     private const POLL_INTERVAL_US    = 200_000; // 200 ms
-    private const KEEPALIVE_INTERVAL  = 15;      // secondes
-    private const CONNECTION_TIMEOUT  = 300;     // 5 minutes, force reconnexion JS
+    private const KEEPALIVE_INTERVAL  = 15;      // seconds
+    private const CONNECTION_TIMEOUT  = 300;     // 5 minutes; forces a JavaScript reconnect
 
     public function __construct(private readonly ChangeSignal $signal) {}
 
     /**
-     * Chemin absolu vers l'entrypoint utilisé par LiveServerCommand
-     * pour démarrer le serveur SSE via proc_open.
+     * Absolute path to the entrypoint used by LiveServerCommand
+     * to start the SSE server through proc_open.
      */
     public static function entrypointPath(): string
     {
@@ -44,14 +44,13 @@ final class SseHandler
             }
 
             if (time() - $startTime >= self::CONNECTION_TIMEOUT) {
-                // Forcer la reconnexion côté JS pour éviter les connexions zombies
+                // Force the JavaScript client to reconnect and avoid stale connections.
                 $this->emit('ping', 'timeout');
                 exit;
             }
 
-            // CRUCIAL : Efface le cache de statuts de fichiers de PHP.
-            // Sans cela, file_exists() et file_get_contents() renvoient en boucle
-            // le même résultat mémorisé au premier tour.
+            // Clear PHP's file status cache. Otherwise, file_exists() and
+            // file_get_contents() may keep returning the first cached result.
             clearstatcache();
 
             $current = $this->signal->read();
@@ -76,7 +75,7 @@ final class SseHandler
         header('Cache-Control: no-cache');
         header('Connection: keep-alive');
         header('X-Accel-Buffering: no');
-        // Nécessaire car le serveur SSE tourne sur un port différent de l'app
+        // The SSE server runs on a different port from the application server.
         header('Access-Control-Allow-Origin: *');
 
         if (ob_get_level() > 0) {
@@ -88,7 +87,7 @@ final class SseHandler
     {
         echo "event: {$event}\n";
         echo "data: {$data}\n\n";
-        
+
         while (ob_get_level() > 0) {
             ob_end_flush();
         }

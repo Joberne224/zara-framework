@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>{{ pageTitle }}</title>
+    <script>
+        (function () {
+            var stored = null;
+            try { stored = localStorage.getItem('zara-theme'); } catch (e) {}
+            if (stored === 'light' || stored === 'dark') {
+                document.documentElement.setAttribute('data-theme', stored);
+            }
+        })();
+    </script>
+    <style>
+        /* Fix applied: Config now uses the shared zara-dev.css design system
+           (same tokens as Studio, inlined here until an assets route exists),
+           so all development UIs look and switch themes identically. */
+        :root{--bg:#12161b;--panel:#181e25;--panel-2:#1f262e;--line:#2c3540;--ink:#e6edf3;--muted:#8b98a5;--accent:#59c2a6;--accent-dark:#2f8f78;--warn:#e0a458;--danger:#e2707a;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color-scheme:dark}
+        [data-theme="light"]{--bg:#f2f5f8;--panel:#ffffff;--panel-2:#eef2f6;--line:#d4dce4;--ink:#1c2530;--muted:#5c6b7a;--accent:#1c7a5e;--accent-dark:#2f8f78;--warn:#b7791f;--danger:#c74a4a;color-scheme:light}
+        [data-theme="light"] .flash.is-error{color:#8f2f38}
+        [data-theme="light"] .flash.is-success{color:#186a52}
+        [data-theme="light"] .btn-primary{color:#ffffff}
+        .theme-toggle{display:inline-flex;align-items:center;gap:7px;cursor:pointer;color:var(--muted);font-size:11px;user-select:none}
+        .theme-toggle:hover{color:var(--ink)}
+        .theme-toggle .switch{width:32px;height:17px;border-radius:999px;background:var(--line);position:relative;transition:background .15s}
+        .theme-toggle:hover .switch{background:var(--accent-dark)}
+        .theme-toggle .switch::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--muted);transition:left .15s,background .15s}
+        [data-theme="light"] .theme-toggle .switch{background:var(--accent-dark)}
+        [data-theme="light"] .theme-toggle .switch::after{left:17px;background:#ffffff}
+        *{box-sizing:border-box}html,body{margin:0}body{background:var(--bg);color:var(--ink);font:13px/1.5 var(--mono)}
+        a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+        header.studio-top{display:flex;align-items:center;gap:16px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+        .studio-brand{font-weight:700;letter-spacing:.02em}
+        .studio-brand span{color:var(--accent)}
+        .studio-crumb{color:var(--muted)}
+        .studio-count{margin-left:auto;color:var(--muted);display:flex;align-items:center;gap:12px}
+        main.studio-main{padding:18px 20px 60px;max-width:1100px}
+        .flash{padding:10px 14px;border-radius:6px;margin:0 0 14px;border:1px solid}
+        .flash.is-error{background:rgba(226,112,122,.1);border-color:rgba(226,112,122,.35);color:#f2b9be}
+        .flash.is-success{background:rgba(89,194,166,.1);border-color:rgba(89,194,166,.35);color:#a9e6d5}
+        .toolbar{display:flex;align-items:center;gap:10px;margin:0 0 12px;flex-wrap:wrap}
+        .btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);font:inherit;cursor:pointer}
+        .btn:hover{border-color:var(--accent-dark);text-decoration:none}
+        .btn-primary{background:var(--accent-dark);border-color:var(--accent-dark);color:#08150f;font-weight:700}
+        .btn-danger{color:var(--danger);border-color:rgba(226,112,122,.4)}
+        .btn-small{padding:3px 8px;font-size:12px}
+        .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:14px}
+        .panel h2{margin:0 0 10px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;font-weight:700}
+        table.grid{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:14px}
+        table.grid th,table.grid td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:middle;overflow-wrap:anywhere}
+        table.grid thead th{background:var(--panel-2);color:var(--muted);font-weight:700}
+        table.grid tbody tr:hover{background:var(--panel-2)}
+        table.grid td.key{color:var(--accent);font-weight:700}
+        .badge{border:1px solid var(--line);border-radius:4px;padding:1px 7px;color:var(--muted);font-size:11px}
+        .badge-readonly{color:var(--warn);border-color:rgba(224,164,88,.4)}
+        .badge-secret{color:var(--accent);border-color:rgba(89,194,166,.4)}
+        .chip{background:var(--panel-2);border:1px solid var(--line);border-radius:999px;padding:3px 10px;color:var(--muted);font-size:12px}
+        input,select,textarea{background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font:inherit;max-width:100%}
+        input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent-dark)}
+        .empty{color:var(--muted);padding:6px 0}
+        .file-errors{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:8px;padding:12px 14px;margin-bottom:14px}
+        .file-errors h2{font-size:13px;margin:0 0 6px;color:var(--warn)}
+        .file-errors p{margin:2px 0;font-size:12px}
+        .inline-form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+        .backup-list{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:12px}
+    </style>
+</head>
+<body>
+    <header class="studio-top">
+        <div class="studio-brand">Zara <span>Config</span></div>
+        <div class="studio-crumb">.env editor · development environment</div>
+        <div class="studio-count">
+            <label class="theme-toggle" title="Switch between the dark and light theme"><span>light</span><span class="switch"></span><span>dark</span></label>
+            <form method="post" action="{{ logoutUrl }}" class="inline">
+                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <button class="btn btn-small" type="submit">sign out</button>
+            </form>
+        </div>
+    </header>
+    <main class="studio-main">
+        {% if flashError is not empty %}
+            <div class="flash is-error">{{ flashError }}</div>
+        {% endif %}
+        {% if flashSuccess is not empty %}
+            <div class="flash is-success">{{ flashSuccess }}</div>
+        {% endif %}
+
+        {% if fileErrors is not empty %}
+            <div class="file-errors">
+                <h2>File validation</h2>
+                {% for error in fileErrors %}<p>{{ error }}</p>{% endfor %}
+            </div>
+        {% endif %}
+
+        {% for section in sections %}
+            <div class="panel">
+                <h2>{{ section.name }} ({{ section.count }})</h2>
+                <table class="grid">
+                    <thead><tr><th>Key</th><th>Value</th><th>Type</th></tr></thead>
+                    <tbody>
+                    {% for row in section.rows %}
+                        <tr>
+                            <td class="key">{{ row.key }}</td>
+                            <td>
+                                {% if row.masked %}
+                                    <span class="chip">••••••••••••</span>
+                                    {% if row.editable %}
+                                        <form method="post" action="{{ row.url }}" class="inline-form" style="margin-top:6px;">
+                                            <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                                            <input type="hidden" name="key" value="{{ row.key }}">
+                                            <input type="password" name="value" placeholder="new value" autocomplete="off">
+                                            <button class="btn btn-small" type="submit">Replace</button>
+                                        </form>
+                                    {% endif %}
+                                {% elseif row.editable %}
+                                    <form method="post" action="{{ row.url }}" class="inline-form">
+                                        <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                                        <input type="hidden" name="key" value="{{ row.key }}">
+                                        <input type="text" name="value" value="{{ row.value }}">
+                                        <button class="btn btn-small btn-primary" type="submit">Save</button>
+                                    </form>
+                                {% else %}
+                                    {% if row.commented %}<span class="empty">(commented out)</span>{% else %}{{ row.value }}{% endif %}
+                                {% endif %}
+                            </td>
+                            <td><span class="badge {% if row.masked %}badge-secret{% elseif not row.editable %}badge-readonly{% endif %}">{{ row.typeLabel }}</span></td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endfor %}
+
+        <div class="panel">
+            <h2>Add a key</h2>
+            <form method="post" action="{{ createUrl }}" class="inline-form">
+                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <input type="text" name="key" placeholder="KEY_NAME">
+                <input type="text" name="value" placeholder="value">
+                <button class="btn btn-primary" type="submit">Create</button>
+            </form>
+        </div>
+
+        <div class="panel">
+            <h2>Restore the latest backup</h2>
+            <p class="empty">Overwrites the current <code>.env</code> with the most recent backup. A backup of the current file is taken before restoring.</p>
+            <form method="post" action="{{ restoreUrl }}" class="inline-form" style="margin-top:8px;">
+                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <input type="text" name="confirmation" placeholder='type "restore" to confirm' autocomplete="off">
+                <button class="btn btn-danger" type="submit">Restore</button>
+            </form>
+            {% if backups is not empty %}
+                <ul class="backup-list">
+                    {% for backup in backups %}<li>{{ backup }}</li>{% endfor %}
+                </ul>
+            {% endif %}
+        </div>
+    </main>
+    <script>
+        (function () {
+            var toggle = document.querySelector('.theme-toggle');
+            if (!toggle) { return; }
+            toggle.addEventListener('click', function () {
+                var el = document.documentElement;
+                var next = el.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+                el.setAttribute('data-theme', next);
+                try { localStorage.setItem('zara-theme', next); } catch (e) {}
+            });
+        })();
+    </script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+/*
+ * zara-dev.css — the single source file of the Zara development UIs design
+ * system (Studio, Config, Migrations).
+ *
+ * Dark is the default; light is opt-in per browser through the .theme-toggle
+ * component (which persists the choice under the localStorage key
+ * "zara-theme" and sets <html data-theme="light">).
+ *
+ * Until the framework exposes an assets route, each template inlines the
+ * "THEME" part of this file (the token block + light overrides + toggle
+ * component below) in its own <style>; this file is the canonical copy those
+ * blocks are generated from. When an assets route exists, replace the inline
+ * blocks with <link rel="stylesheet" href="...zara-dev.css"> — zero other
+ * change is needed.
+ */
+
+/* ---- THEME (tokens + light overrides + toggle component) ---------------- */
+
+:root {
+    --bg: #12161b;
+    --panel: #181e25;
+    --panel-2: #1f262e;
+    --line: #2c3540;
+    --ink: #e6edf3;
+    --muted: #8b98a5;
+    --accent: #59c2a6;
+    --accent-dark: #2f8f78;
+    --warn: #e0a458;
+    --danger: #e2707a;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color-scheme: dark;
+}
+
+[data-theme="light"] {
+    --bg: #f2f5f8;
+    --panel: #ffffff;
+    --panel-2: #eef2f6;
+    --line: #d4dce4;
+    --ink: #1c2530;
+    --muted: #526170;
+    --accent: #1c7a5e;
+    --accent-dark: #2f8f78;
+    --warn: #b7791f;
+    --danger: #c74a4a;
+    color-scheme: light;
+}
+
+/* Hardcoded colors that must follow the theme switch */
+[data-theme="light"] .flash.is-error   { color: #8f2f38; }
+[data-theme="light"] .flash.is-success { color: #186a52; }
+[data-theme="light"] .col-type,
+[data-theme="light"] .studio-truncated { color: #6b7682; }
+[data-theme="light"] .studio-empty     { color: #6b7682; }
+[data-theme="light"] .studio-binary    { color: #3f6fa6; }
+[data-theme="light"] .command-output   { background: #f6f8fa; }
+[data-theme="light"] .btn-primary      { color: #ffffff; }
+
+/* The toggle switch component */
+.theme-toggle {
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 0; padding: 4px; background: transparent;
+    color: var(--muted); font: inherit; font-size: 11px;
+    cursor: pointer; user-select: none;
+}
+.theme-toggle:hover { color: var(--ink); }
+.theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 5px; }
+.theme-toggle .switch {
+    width: 34px; height: 19px; flex: 0 0 34px; border-radius: 999px;
+    background: var(--line); position: relative; transition: background .16s;
+}
+.theme-toggle .switch::after {
+    content: ""; position: absolute; top: 3px; left: 3px;
+    width: 13px; height: 13px; border-radius: 50%; background: #fff;
+    box-shadow: 0 1px 3px #0003; transition: transform .16s;
+}
+[data-theme="dark"] .theme-toggle .switch { background: var(--accent-dark); }
+[data-theme="dark"] .theme-toggle .switch::after { transform: translateX(15px); }
+.theme-label-active { color: var(--ink); font-weight: 700; }
+
+/* ---- BASE (shared by every development UI) ------------------------------ */
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.5 "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif; }
+button, input, select, textarea { color: var(--ink); font-family: inherit; color-scheme: inherit; }
+input, select, textarea { -webkit-text-fill-color: var(--ink); caret-color: var(--accent); }
+input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--ink); caret-color: var(--accent);
+    box-shadow: 0 0 0 1000px var(--bg) inset;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* The boot script that must run before first paint, in every page <head>:
+ *
+ *   <script>
+ *   (function () {
+ *       var stored = null;
+ *       try { stored = localStorage.getItem('zara-theme'); } catch (e) {}
+ *       if (stored === 'light' || stored === 'dark') {
+ *           document.documentElement.setAttribute('data-theme', stored);
+ *       }
+ *   })();
+ *   </script>
+ */

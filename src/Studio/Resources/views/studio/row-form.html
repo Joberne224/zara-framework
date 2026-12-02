@@ -1,0 +1,98 @@
+{% extends 'layouts/studio' %}
+{% block title %}{{ pageTitle }} · Studio{% endblock %}
+{% block crumb %} {{ tableName }} / {{ mode }}{% endblock %}
+{% block body %}
+    <form class="stack" method="post" action="{{ action }}">
+        <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+        <input type="hidden" name="next" value="{{ nextUrl }}">
+        {% if formError is not empty %}
+            <div class="flash is-error" role="alert">{{ formError }}</div>
+        {% endif %}
+        {% for name, value in keyValues %}
+            <input type="hidden" name="pk[{{ name }}]" value="{{ value }}">
+        {% endfor %}
+
+        {% for field in fields %}
+            <div class="field">
+                <div>
+                    <div class="field-name">{{ field.name }}</div>
+                    <div class="field-hint">{{ field.type }}</div>
+                </div>
+                <div class="field-control">
+                    {% if field.frozen %}
+                        <input class="frozen-field" type="text" value="{{ field.value }}" readonly>
+                    {% elseif field.multipleChoice %}
+                        <div class="stack">
+                            {% for choice in field.choiceOptions %}
+                                <label class="schema-check">
+                                    {% if choice.selected %}
+                                        <input type="checkbox" name="{{ field.name }}[]" value="{{ choice.value }}" checked>
+                                    {% else %}
+                                        <input type="checkbox" name="{{ field.name }}[]" value="{{ choice.value }}">
+                                    {% endif %}
+                                    {{ choice.value }}
+                                </label>
+                            {% endfor %}
+                        </div>
+                    {% elseif field.choices is not empty %}
+                        <select name="{{ field.name }}">
+                            {% if field.nullable %}
+                                <option value="">— NULL —</option>
+                            {% endif %}
+                            {% for choice in field.choices %}
+                                {% if choice == field.value %}
+                                    <option value="{{ choice }}" selected>{{ choice }}</option>
+                                {% else %}
+                                    <option value="{{ choice }}">{{ choice }}</option>
+                                {% endif %}
+                            {% endfor %}
+                        </select>
+                    {% elseif field.boolean %}
+                        <select name="{{ field.name }}">
+                            {% if field.nullable %}
+                                <option value="">— NULL —</option>
+                            {% endif %}
+                            {% if field.booleanValue == 'true' %}
+                                <option value="true" selected>true</option>
+                            {% else %}
+                                <option value="true">true</option>
+                            {% endif %}
+                            {% if field.booleanValue == 'false' %}
+                                <option value="false" selected>false</option>
+                            {% else %}
+                                <option value="false">false</option>
+                            {% endif %}
+                        </select>
+                    {% elseif field.multiline %}
+                        <textarea name="{{ field.name }}" rows="{{ field.rows }}" spellcheck="false">{{ field.value }}</textarea>
+                    {% else %}
+                        {% if field.step is not empty %}
+                            <input type="{{ field.inputType }}" name="{{ field.name }}" value="{{ field.value }}" step="{{ field.step }}">
+                        {% elseif field.placeholder is not empty %}
+                            <input type="{{ field.inputType }}" name="{{ field.name }}" value="{{ field.value }}" placeholder="{{ field.placeholder }}">
+                        {% else %}
+                            <input type="{{ field.inputType }}" name="{{ field.name }}" value="{{ field.value }}">
+                        {% endif %}
+                    {% endif %}
+                </div>
+                <div class="field-hint">
+                    {% if field.frozen %}
+                        {{ field.frozenReason }}
+                    {% elseif field.required %}
+                        required
+                    {% elseif field.nullable %}
+                        empty = NULL
+                    {% elseif field.hasDefault %}
+                        empty = engine default
+                    {% endif %}
+                </div>
+            </div>
+        {% endfor %}
+
+        <div class="toolbar">
+            <button class="btn btn-primary" type="submit">{{ formAction }}</button>
+            <a class="btn" href="{{ cancelUrl }}">Cancel</a>
+        </div>
+        <p class="field-hint">Last write wins: Studio does not lock rows or detect concurrent edits.</p>
+    </form>
+{% endblock %}

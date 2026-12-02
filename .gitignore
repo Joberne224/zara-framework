@@ -6,3 +6,6 @@
 /.phpunit.cache/
 /.phpunit.result.cache
 /coverage/
+# Legacy Studio cache path: current versions use the host project's private
+# storage/cache/zara/studio directory instead.
+/src/Studio/Resources/cache/

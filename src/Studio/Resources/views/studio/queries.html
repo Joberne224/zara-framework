@@ -1,0 +1,985 @@
+{% extends 'layouts/studio' %}
+{% block title %}SQL workspace · Studio{% endblock %}
+{% block crumb %} queries{% endblock %}
+{% block status %}{% if hasConnection %}{{ activeConnection.driver }} · {{ activeConnection.database }}{% else %}No database connected{% endif %}{% endblock %}
+{% block styles %}
+<style>
+    /* ---- Page heading ---- */
+    .query-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 18px;
+        margin-bottom: 16px;
+        min-width: 0;
+        flex-wrap: wrap;
+    }
+    .query-heading > div:first-child {
+        flex: 1;
+        min-width: 300px;
+    }
+    .query-heading h1 {
+        margin: 0 0 5px;
+        font-size: 22px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .query-heading p {
+        margin: 0;
+        color: var(--muted);
+        max-width: 500px;
+    }
+    .query-connection-info {
+        flex: 0 0 auto;
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+    }
+    .transaction-badge {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .04em;
+        padding: 2px 8px;
+        border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line));
+        border-radius: 4px;
+        color: var(--warn);
+        background: color-mix(in srgb, var(--warn) 10%, var(--panel));
+        white-space: nowrap;
+    }
+
+    /* ---- Workspace layout ---- */
+    .query-workspace {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 380px;
+        gap: 16px;
+        margin-bottom: 16px;
+        min-width: 0;
+        align-items: start;
+    }
+    .query-workspace > * {
+        min-width: 0;
+    }
+    .query-main-area {
+        display: grid;
+        gap: 16px;
+        min-width: 0;
+    }
+    .query-visual-builder { min-width: 0; }
+    .query-sql-statement { min-width: 0; }
+    @media (max-width: 900px) {
+        .query-workspace {
+            grid-template-columns: 1fr;
+        }
+        .query-history-scroll {
+            max-height: 40vh;
+        }
+        .sql-history-picker select {
+            max-width: 100%;
+        }
+    }
+
+    /* ---- Safety note ---- */
+    .query-safety {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        margin-bottom: 14px;
+        padding: 11px 14px;
+        border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--line));
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--danger) 6%, var(--panel));
+        color: var(--muted);
+        min-width: 0;
+    }
+    .query-safety strong {
+        color: var(--danger);
+        white-space: nowrap;
+        flex: 0 0 auto;
+    }
+    .query-safety span {
+        flex: 1;
+        min-width: 250px;
+    }
+
+    /* ---- Transaction controls ---- */
+    .query-actions {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 14px;
+        flex-wrap: wrap;
+    }
+    .transaction-form { display: inline-block; margin: 0; }
+
+    /* ---- SQL editor ---- */
+    .sql-editor-heading {
+        margin-bottom: 8px;
+    }
+    .sql-highlight-editor {
+        min-width: 0;
+    }
+    .sql-highlight-editor pre,
+    .sql-highlight-editor textarea {
+        min-width: 0;
+    }
+
+    /* ---- Live SQL diagnostics (analyzer) ---- */
+    .sql-diagnostics {
+        margin-top: 8px;
+        display: grid;
+        gap: 6px;
+        font-size: 12px;
+    }
+    .sql-diagnostics[hidden] {
+        display: none;
+    }
+    .sql-diagnostics-head {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .08em;
+        color: var(--muted);
+    }
+    .sql-diagnostics-list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        display: grid;
+        gap: 6px;
+    }
+    .sql-diagnostic {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        padding: 6px 10px;
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--muted);
+        border-radius: 6px;
+        background: var(--panel-2);
+        color: var(--ink);
+        cursor: default;
+    }
+    .sql-diagnostic.is-goto {
+        cursor: pointer;
+    }
+    .sql-diagnostic.is-goto:hover {
+        border-color: var(--muted);
+    }
+    .sql-diagnostic.is-error {
+        border-left-color: var(--danger);
+    }
+    .sql-diagnostic.is-information {
+        border-left-color: var(--warn);
+    }
+    .sql-diagnostic-msg {
+        flex: 1;
+        min-width: 0;
+    }
+    .sql-diagnostic-loc {
+        flex: 0 0 auto;
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 11px;
+        white-space: nowrap;
+    }
+    .sql-diagnostic.is-error .sql-diagnostic-msg::before {
+        content: "Error";
+        margin-right: 8px;
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .06em;
+        color: var(--danger);
+    }
+    .sql-diagnostic.is-information .sql-diagnostic-msg::before {
+        content: "Incomplete";
+        margin-right: 8px;
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .06em;
+        color: var(--warn);
+    }
+    ::highlight(studio-sql-diagnostic) {
+        background-color: rgba(226, 112, 122, .28);
+        text-decoration: underline wavy var(--danger);
+    }
+    .sql-history-picker {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .08em;
+        color: var(--muted);
+        white-space: nowrap;
+        max-width: 100%;
+    }
+    .sql-history-picker select {
+        max-width: 440px;
+        padding: 3px 6px;
+        font-size: 12px;
+        font-weight: 400;
+        text-transform: none;
+        letter-spacing: normal;
+    }
+
+    /* ---- Visual query builder ---- */
+    .visual-query-form {
+        min-width: 0;
+    }
+    .visual-query-form label {
+        display: grid;
+        gap: 6px;
+        font-weight: 700;
+        min-width: 0;
+    }
+    .visual-query-form select[multiple] {
+        min-height: 100px;
+        min-width: 0;
+    }
+    .visual-filter-row > *,
+    .visual-join-row > * {
+        flex: 1 1 130px;
+        min-width: 0;
+    }
+    .visual-query-row > label {
+        display: grid;
+        gap: 5px;
+        min-width: 120px;
+    }
+
+    /* ---- Query history ---- */
+    .query-history-section {
+        margin-bottom: 0;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+    }
+    .query-history-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+        min-width: 0;
+    }
+    .query-history-head h2 {
+        margin: 0;
+        font-size: 13px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: .08em;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+    }
+    .query-history-head .badge {
+        margin-left: auto;
+        white-space: nowrap;
+    }
+
+    /* Toolbar: search + filters */
+    .query-history-toolbar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 10px;
+        flex-wrap: wrap;
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 10px;
+    }
+    .qf-input,
+    .qf-select {
+        font: inherit;
+        font-size: 12px;
+        color: var(--ink);
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 4px 8px;
+        min-width: 0;
+    }
+    .qf-input {
+        flex: 1 1 130px;
+        min-width: 110px;
+    }
+    .qf-select {
+        flex: 0 0 auto;
+        max-width: 140px;
+    }
+    .qf-input:focus-visible,
+    .qf-select:focus-visible,
+    .query-history-item :is(button):focus-visible,
+    .query-history-pager :is(button):focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+    }
+    .qf-reset {
+        margin-left: auto;
+    }
+
+    /* History list */
+    .query-history-scroll {
+        overflow-y: auto;
+        max-height: 56vh;
+        min-height: 160px;
+    }
+    .query-history-list {
+        display: grid;
+        gap: 8px;
+    }
+    .query-history-empty {
+        padding: 36px 16px;
+        color: var(--muted);
+        text-align: center;
+        border: 1px dashed var(--line);
+        border-radius: 8px;
+    }
+    .query-history-empty-title {
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--ink);
+        margin-bottom: 4px;
+    }
+    .query-history-empty-hint {
+        font-size: 11px;
+    }
+    .query-history-item {
+        display: flex;
+        flex-direction: column;
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        min-width: 0;
+        overflow: hidden;
+        transition: background-color .15s, border-color .15s, box-shadow .15s;
+        cursor: pointer;
+    }
+    .query-history-item:hover {
+        border-color: var(--accent-dark);
+    }
+    .query-history-item.is-selected {
+        border-color: var(--accent);
+        box-shadow: inset 3px 0 var(--accent), 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+    }
+
+    /* Entry header strip: status dot, operation, timestamp, connection, status */
+    .qhi-head {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 7px 10px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--line);
+        min-width: 0;
+    }
+    .qhi-dot {
+        flex: 0 0 auto;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--accent);
+    }
+    .qhi-dot-failed {
+        background: var(--danger);
+    }
+    .qhi-time {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+    .qhi-conn {
+        font-size: 11px;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+    }
+    .query-history-op,
+    .query-history-status {
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .04em;
+        padding: 1px 7px;
+        border-radius: 10px;
+        white-space: nowrap;
+    }
+    .query-history-op {
+        flex: 0 0 auto;
+        border: 1px solid transparent;
+    }
+    .query-history-op-select{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border-color:color-mix(in srgb,var(--accent) 35%,var(--line));color:var(--accent)}
+    .query-history-op-insert{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border-color:color-mix(in srgb,var(--accent) 35%,var(--line));color:var(--accent)}
+    .query-history-op-update{background:color-mix(in srgb,var(--warn) 12%,var(--panel));border-color:color-mix(in srgb,var(--warn) 35%,var(--line));color:var(--warn)}
+    .query-history-op-delete{background:color-mix(in srgb,var(--danger) 12%,var(--panel));border-color:color-mix(in srgb,var(--danger) 35%,var(--line));color:var(--danger)}
+    .query-history-op-drop{background:color-mix(in srgb,var(--danger) 15%,var(--panel));border-color:color-mix(in srgb,var(--danger) 45%,var(--line));color:var(--danger)}
+    .query-history-op-alter{background:color-mix(in srgb,var(--warn) 12%,var(--panel));border-color:color-mix(in srgb,var(--warn) 35%,var(--line));color:var(--warn)}
+    .query-history-op-create{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border-color:color-mix(in srgb,var(--accent) 35%,var(--line));color:var(--accent)}
+    .query-history-op-truncate{background:color-mix(in srgb,var(--danger) 15%,var(--panel));border-color:color-mix(in srgb,var(--danger) 45%,var(--line));color:var(--danger)}
+    .query-history-op-other{background:var(--panel);border-color:var(--line);color:var(--muted)}
+    .query-history-status {
+        margin-left: auto;
+    }
+    .query-history-status-success{background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line))}
+    .query-history-status-failed{background:color-mix(in srgb,var(--danger) 12%,var(--panel));color:var(--danger);border:1px solid color-mix(in srgb,var(--danger) 35%,var(--line))}
+
+    /* SQL statement preview */
+    .query-history-query {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--ink);
+        background: var(--bg);
+        border-left: 2px solid var(--line);
+        padding: 7px 9px 7px 11px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        line-height: 1.45;
+        margin: 8px 10px;
+        max-height: 96px;
+        overflow-y: auto;
+    }
+    .is-selected .query-history-query {
+        border-left-color: var(--accent);
+    }
+    .is-failed .query-history-query {
+        border-left-color: var(--danger);
+    }
+
+    /* Footer row: execution stats + actions */
+    .qhi-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 7px 10px;
+        border-top: 1px solid var(--line);
+        flex-wrap: wrap;
+        min-width: 0;
+    }
+    .query-history-summary {
+        font-size: 11px;
+        color: var(--muted);
+        display: flex;
+        gap: 4px;
+        flex-wrap: wrap;
+        align-items: center;
+        font-variant-numeric: tabular-nums;
+        min-width: 0;
+    }
+    .query-history-summary b {
+        color: var(--ink);
+        font-weight: 700;
+    }
+    .query-history-sep {
+        color: var(--line);
+    }
+    .query-history-error-badge {
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        padding: 1px 7px;
+        border-radius: 10px;
+        color: var(--danger);
+        border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--line));
+        background: color-mix(in srgb, var(--danger) 8%, var(--panel));
+        white-space: nowrap;
+    }
+    .query-history-actions {
+        display: flex;
+        gap: 6px;
+        flex: 0 0 auto;
+    }
+    .query-history-actions .btn {
+        padding: 4px 8px;
+        font-size: 11px;
+        min-height: auto;
+        font-weight: 600;
+    }
+    .query-history-actions .btn:hover { text-decoration: none; }
+
+    /* Expandable details: full SQL + error message */
+    .query-history-detail {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        border-top: 1px solid var(--line);
+        padding-top: 8px;
+        cursor: default;
+    }
+    .query-history-detail-sql {
+        margin: 0;
+        font: 12px/1.5 var(--mono);
+        color: var(--ink);
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 9px 11px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        max-height: 220px;
+        overflow-y: auto;
+    }
+    .query-history-error {
+        font-size: 11px;
+        color: var(--danger);
+        background: color-mix(in srgb, var(--danger) 6%, var(--panel));
+        border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--line));
+        border-radius: 6px;
+        padding: 7px 9px;
+        overflow-wrap: anywhere;
+    }
+    .query-history-error strong {
+        display: block;
+        text-transform: uppercase;
+        letter-spacing: .06em;
+        font-size: 9px;
+        margin-bottom: 3px;
+    }
+
+    /* Pager + footer actions */
+    .query-history-pager {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 10px;
+        padding-top: 8px;
+        border-top: 1px solid var(--line);
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--muted);
+    }
+    .query-history-pager .btn { padding: 4px 10px; font-size: 12px; }
+    .query-history-pager span.current { color: var(--ink); font-weight: 700; }
+    .query-history-pager .qf-pager-buttons {
+        display: flex;
+        gap: 4px;
+        align-items: center;
+    }
+    .query-history-footer {
+        display: flex;
+        justify-content: flex-end;
+        border-top: 1px solid var(--line);
+        margin-top: 10px;
+        padding-top: 8px;
+    }
+
+    /* Info flash */
+    .flash.is-info {
+        background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+        border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+        color: var(--accent);
+    }
+</style>
+{% endblock %}
+{% block body %}
+    <div class="query-heading">
+        <div>
+            <div class="studio-eyebrow">Developer workspace</div>
+            <h1>SQL queries</h1>
+            <p>Write and run a statement on the database currently connected to Studio.</p>
+        </div>
+        <div class="query-connection-info">
+            {% if hasConnection %}
+                <span class="badge badge-editable">{{ activeConnection.driver }} · {{ activeConnection.database }}</span>
+                {% if inTransaction %}
+                    <span class="transaction-badge" title="Transaction in progress">In Transaction</span>
+                {% endif %}
+            {% else %}
+            <a class="btn btn-primary" href="{{ connectionsUrl }}">Connect a database</a>
+        {% endif %}
+        </div>
+    </div>
+
+    {% if flashError is not empty %}
+        <div class="flash is-error" role="alert">{{ flashError|escape }}</div>
+    {% endif %}
+    {% if flashSuccess is not empty %}
+        <div class="flash is-success" role="status">{{ flashSuccess|escape }}</div>
+    {% endif %}
+    {% if flashInfo is not empty %}
+        <div class="flash is-info" role="status">{{ flashInfo|escape }}</div>
+    {% endif %}
+
+    <div class="query-safety" role="note">
+        <strong>Use with care</strong>
+        <span>Queries run directly on the active database and can change or delete data. Run one statement at a time; add a LIMIT clause for large result sets.</span>
+    </div>
+
+    {% if hasConnection %}
+    <div class="query-actions">
+        {% if not inTransaction %}
+            <form method="post" action="{{ transactionBeginUrl }}" class="transaction-form">
+                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <button class="btn btn-small" type="submit" title="Start transaction">BEGIN</button>
+            </form>
+        {% endif %}
+        {% if inTransaction %}
+            <form method="post" action="{{ transactionCommitUrl }}" class="transaction-form" data-studio-confirm data-confirm-title="Commit transaction" data-confirm-message="All changes will be made permanent.">
+                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <button class="btn btn-small btn-success" type="submit" title="Commit transaction">COMMIT</button>
+            </form>
+            <form method="post" action="{{ transactionRollbackUrl }}" class="transaction-form" data-studio-confirm data-confirm-title="Rollback transaction" data-confirm-message="All changes will be discarded.">
+                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <button class="btn btn-small btn-danger" type="submit" title="Rollback transaction">ROLLBACK</button>
+            </form>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="query-workspace">
+        <div class="query-main-area">
+            <section class="query-editor query-visual-builder">
+                <h2>Visual query builder</h2>
+                {% if hasConnection and tables is not empty %}
+                    <form method="post" action="{{ queryRunUrl }}" class="visual-query-form">
+                    <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                    <input type="hidden" name="mode" value="builder">
+                    <label>Table
+                        <select name="table" required>{% for table in tables %}<option value="{{ table }}">{{ table }}</option>{% endfor %}</select>
+                    </label>
+                    <label>Columns <span class="field-hint">Leave empty to select all columns.</span>
+                        <select name="columns[]" multiple size="5">{% for table in tables %}<optgroup label="{{ table }}">{% for column in tableColumns[table] %}<option value="{{ table }}.{{ column }}">{{ table }}.{{ column }}</option>{% endfor %}</optgroup>{% endfor %}</select>
+                    </label>
+                    <fieldset><legend>WHERE</legend><div id="visual-filters"><div class="visual-filter-row">
+                        <select name="filters[0][column]" aria-label="Filter column"><option value="">No filter</option>{% for table in tables %}{% for column in tableColumns[table] %}<option value="{{ table }}.{{ column }}">{{ table }}.{{ column }}</option>{% endfor %}{% endfor %}</select>
+                        <select name="filters[0][operator]" aria-label="Filter operator"><option>=</option><option>!=</option><option>&gt;</option><option>&gt;=</option><option>&lt;</option><option>&lt;=</option><option>LIKE</option></select>
+                        <input name="filters[0][value]" placeholder="Value">
+                    </div></div><button class="btn btn-small" type="button" data-add-row="visual-filters" data-row-class="visual-filter-row" data-prefix="filters">+ Add condition</button></fieldset>
+                    <fieldset><legend>JOIN</legend><div id="visual-joins"><div class="visual-join-row">
+                        <select name="joins[0][type]" aria-label="Join type"><option value="inner">INNER</option><option value="left">LEFT</option></select>
+                        <select name="joins[0][table]" aria-label="Join table"><option value="">No join</option>{% for table in tables %}<option value="{{ table }}">{{ table }}</option>{% endfor %}</select>
+                        <select name="joins[0][left]" aria-label="Left join column">{% for table in tables %}{% for column in tableColumns[table] %}<option value="{{ table }}.{{ column }}">{{ table }}.{{ column }}</option>{% endfor %}{% endfor %}</select>
+                        <span>=</span>
+                        <select name="joins[0][right]" aria-label="Right join column">{% for table in tables %}{% for column in tableColumns[table] %}<option value="{{ table }}.{{ column }}">{{ table }}.{{ column }}</option>{% endfor %}{% endfor %}</select>
+                    </div></div><button class="btn btn-small" type="button" data-add-row="visual-joins" data-row-class="visual-join-row" data-prefix="joins">+ Add join</button></fieldset>
+                    <div class="visual-query-row">
+                        <label>GROUP BY <select name="groups[]" multiple size="3">{% for table in tables %}{% for column in tableColumns[table] %}<option value="{{ table }}.{{ column }}">{{ table }}.{{ column }}</option>{% endfor %}{% endfor %}</select></label>
+                        <label>ORDER BY <select name="order"><option value="">None</option>{% for table in tables %}{% for column in tableColumns[table] %}<option value="{{ table }}.{{ column }}">{{ table }}.{{ column }}</option>{% endfor %}{% endfor %}</select></label>
+                        <label>Direction <select name="direction"><option value="asc">Ascending</option><option value="desc">Descending</option></select></label>
+                        <label>Limit <input type="number" name="limit" min="1" max="500" value="100"></label>
+                    </div>
+                    <button class="btn btn-primary" type="submit">Preview results</button>
+                </form>
+            {% else %}<p class="field-hint">Connect a database to build a query from its tables.</p>{% endif %}
+            </section>
+
+            <form method="post" action="{{ queryRunUrl }}" class="query-editor query-sql-statement">
+                <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <div class="sql-editor-heading">
+                    <label for="studio-sql">SQL statement</label>
+                    <label class="sql-history-picker" for="query-history">History
+                        <select id="query-history" aria-label="Restore a previous query into the editor">
+                            <option value="">{% if queryHistory is empty %}No previous queries yet{% else %}Restore a previous query…{% endif %}</option>
+                            {% for entry in queryHistory %}
+                            <option value="{{ entry.query|escape }}">{{ entry.operation_type }} · {{ entry.executed_at|date:'Y-m-d H:i:s' }} · {{ entry.execution_time_ms|round:0 }} ms · {% if entry.success %}Success{% else %}Failed{% endif %} — {{ entry.query|truncate:60 }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                </div>
+                <div class="sql-highlight-editor is-sql" data-sql-highlight="always" {% if hasConnection %}data-sql-dialect="{{ activeConnection.driver }}"{% endif %}><pre id="sql-highlight" aria-hidden="true"></pre><textarea id="studio-sql" name="sql" rows="14" maxlength="{{ maxQueryBytes }}" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="SELECT * FROM your_table LIMIT 100;" required>{{ sqlText|escape }}</textarea></div>
+                <div class="query-editor-footer">
+                    {% if hasConnection %}
+                        <button class="btn btn-primary" type="submit">Run query <span aria-hidden="true">▶</span></button>
+                    {% else %}
+                        <button class="btn btn-primary" type="submit" disabled>Run query <span aria-hidden="true">▶</span></button>
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+
+        <section class="query-history-section" aria-label="Query history">
+            <header class="query-history-head">
+                <h2><span aria-hidden="true">⟳</span> Query history</h2>
+                <span class="badge" title="Historical operations recorded this session">{{ queryHistoryPage.total }} {% if queryHistoryPage.total == 1 %}entry{% else %}entries{% endif %}</span>
+            </header>
+
+            <form method="get" action="{{ queriesUrl }}" id="history-filter-form" class="query-history-toolbar">
+                <input type="hidden" name="page" id="history-page" value="{{ queryHistoryPage.page }}">
+                <input type="search" name="search" class="qf-input" placeholder="Search SQL statements..." aria-label="Search query history" value="{{ queryHistoryPage.filters.search }}">
+                <select name="operation" class="qf-select" aria-label="Filter by operation type">
+                    <option value="">All types</option>
+                    <option value="SELECT"{% if queryHistoryPage.filters.operation == 'SELECT' %} selected{% endif %}>SELECT</option>
+                    <option value="INSERT"{% if queryHistoryPage.filters.operation == 'INSERT' %} selected{% endif %}>INSERT</option>
+                    <option value="UPDATE"{% if queryHistoryPage.filters.operation == 'UPDATE' %} selected{% endif %}>UPDATE</option>
+                    <option value="DELETE"{% if queryHistoryPage.filters.operation == 'DELETE' %} selected{% endif %}>DELETE</option>
+                    <option value="TRUNCATE"{% if queryHistoryPage.filters.operation == 'TRUNCATE' %} selected{% endif %}>TRUNCATE</option>
+                    <option value="DROP"{% if queryHistoryPage.filters.operation == 'DROP' %} selected{% endif %}>DROP</option>
+                    <option value="ALTER"{% if queryHistoryPage.filters.operation == 'ALTER' %} selected{% endif %}>ALTER</option>
+                    <option value="CREATE"{% if queryHistoryPage.filters.operation == 'CREATE' %} selected{% endif %}>CREATE</option>
+                </select>
+                <select name="status" class="qf-select" aria-label="Filter by execution status">
+                    <option value="all"{% if queryHistoryPage.filters.status == 'all' %} selected{% endif %}>All statuses</option>
+                    <option value="success"{% if queryHistoryPage.filters.status == 'success' %} selected{% endif %}>Success</option>
+                    <option value="failed"{% if queryHistoryPage.filters.status == 'failed' %} selected{% endif %}>Failed</option>
+                </select>
+                <button class="btn btn-small" type="submit">Filter</button>
+                <a class="btn btn-small qf-reset" href="{{ queriesUrl }}" title="Clear all filters">Reset</a>
+            </form>
+
+            <div class="query-history-scroll">
+                <div class="query-history-list">
+                    {% if queryHistoryPage.total == 0 and (queryHistoryPage.filters.search is not empty or queryHistoryPage.filters.operation is not empty or queryHistoryPage.filters.status != 'all') %}
+                        <div class="query-history-empty">
+                            <div class="query-history-empty-title">No queries match the current filters</div>
+                            <div class="query-history-empty-hint">Adjust the search or filters, or <a href="{{ queriesUrl }}">reset the filters</a>.</div>
+                        </div>
+                    {% elseif queryHistory is empty %}
+                        <div class="query-history-empty">
+                            <div class="query-history-empty-title">No queries recorded yet</div>
+                            <div class="query-history-empty-hint">Statements executed in this session, with their duration and status, will appear here.</div>
+                        </div>
+                    {% else %}
+                        {% for entry in queryHistory %}
+                        <article class="query-history-item {% if entry.success == false %}is-failed{% endif %}" id="history-{{ entry.id }}" data-sql="{{ entry.query|escape }}" data-op="{{ entry.operation_type|escape }}">
+                            <header class="qhi-head">
+                                <span class="qhi-dot {% if not entry.success %}qhi-dot-failed{% endif %}" aria-hidden="true"></span>
+                                <span class="query-history-op query-history-op-{{ entry.operation_type|lower }}">{{ entry.operation_type }}</span>
+                                <time class="qhi-time" title="Execution date and time">{{ entry.executed_at|date:'Y-m-d H:i:s' }}</time>
+                                <span class="qhi-conn" title="Connection: {{ entry.driver|escape }} · {{ entry.database|escape }}">{{ entry.driver|escape }} · {{ entry.database|escape }}</span>
+                                <span class="query-history-status {% if entry.success %}query-history-status-success{% else %}query-history-status-failed{% endif %}">
+                                    {% if entry.success %}Success{% else %}Failed{% endif %}
+                                </span>
+                            </header>
+                            <pre class="query-history-query" title="SQL statement — click to load it into the editor">{{ entry.query|truncate:160 }}</pre>
+                            <footer class="qhi-foot">
+                                <div class="query-history-summary">
+                                    {{ entry.row_count }} row{{ entry.row_count != 1 ? 's' : '' }} returned
+                                    {% if entry.affectedRows > 0 %}<span class="query-history-sep">·</span> {{ entry.affectedRows }} row{{ entry.affectedRows != 1 ? 's' : '' }} affected{% endif %}
+                                    <span class="query-history-sep">·</span> {{ entry.execution_time_ms|round:2 }} ms
+                                    {% if not entry.success %}<span class="query-history-sep">·</span> <span class="query-history-error-badge">Error</span>{% endif %}
+                                </div>
+                                <div class="query-history-actions">
+                                    <button class="btn btn-small" type="button" title="Load this SQL into the editor without running it" onclick="loadHistoryEntry(this.closest('.query-history-item'))">Reload</button>
+                                    <button class="btn btn-small" type="button" title="Copy the full SQL statement" onclick="copyHistorySql(this)">Copy</button>
+                                    <button class="btn btn-small" type="button" title="Show the full statement and error details" onclick="showHistoryDetail(this)">Details</button>
+                                </div>
+                            </footer>
+                            <div class="query-history-detail" hidden>
+                                <pre class="query-history-detail-sql">{{ entry.query|escape }}</pre>
+                                {% if not entry.success and entry.error_message is not empty %}
+                                    <div class="query-history-error"><strong>Execution error</strong>{{ entry.error_message|escape }}</div>
+                                {% endif %}
+                            </div>
+                        </article>
+                        {% endfor %}
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="query-history-pager">
+                <div>
+                    Page <span class="current">{{ queryHistoryPage.page }}</span> of <span>{{ queryHistoryPage.pageCount }}</span>
+                </div>
+                <div class="qf-pager-buttons">
+                    {% if queryHistoryPage.page > 1 %}
+                        <button type="button" class="btn btn-small history-pagination-prev" data-history-page="{{ queryHistoryPage.page - 1 }}" title="Previous page">‹ Previous</button>
+                    {% endif %}
+                    {% if queryHistoryPage.page < queryHistoryPage.pageCount %}
+                        <button type="button" class="btn btn-small history-pagination-next" data-history-page="{{ queryHistoryPage.page + 1 }}" title="Next page">Next ›</button>
+                    {% endif %}
+                </div>
+            </div>
+
+            {% if queryHistory is not empty %}
+            <div class="query-history-footer">
+                <form method="post" action="{{ historyClearUrl }}" onsubmit="return confirm('Clear the query history? Audit and security records are not affected.')">
+                    <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                    <input type="hidden" name="clear_history" value="1">
+                    <button class="btn btn-small btn-danger" type="submit">Clear history</button>
+                </form>
+            </div>
+            {% endif %}
+        </section>
+    </div>
+
+    {% if queryResult is not empty %}
+        <section class="query-result" aria-live="polite">
+            <div class="query-result-heading">
+                <h2>Result</h2>
+                <span class="badge badge-editable">{{ queryResult.summary }}</span>
+                {% if queryResult.columns is not empty or (queryResult.result_sets is defined and queryResult.result_sets is not empty) %}<button class="btn btn-small" type="button" id="export-query-csv">Export CSV</button>{% endif %}
+            </div>
+            {% if queryResult.result_sets is defined %}
+                {% if queryResult.result_sets is empty %}
+                    <p class="field-hint">The script completed without returning any result sets.</p>
+                {% else %}
+                    {% for resultSet in queryResult.result_sets %}
+                        <div class="query-result-set">
+                            <h3>Result set {{ loop.index }}</h3>
+                            {% if resultSet.columns is empty %}
+                                <p class="field-hint">The statement returned no rows.</p>
+                            {% else %}
+                                <div class="query-result-table-wrap">
+                                    <table class="query-result-table">
+                                        <thead>
+                                            <tr>{% for column in resultSet.columns %}<th scope="col">{{ column|escape }}</th>{% endfor %}</tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for row in resultSet.rows %}
+                                                <tr>{% for value in row %}<td>{{ value|escape }}</td>{% endfor %}</tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                {% if resultSet.truncated %}
+                                    <p class="field-hint">Only the first {{ maxDisplayRows }} rows are displayed. Add a LIMIT clause to reduce the results fetched by Studio.</p>
+                                {% endif %}
+                            {% endif %}
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            {% elseif queryResult.columns is empty %}
+                <p class="field-hint">The statement completed without returning a result set.</p>
+            {% else %}
+                <div class="query-result-table-wrap">
+                    <table class="query-result-table">
+                        <thead>
+                            <tr>{% for column in queryResult.columns %}<th scope="col">{{ column|escape }}</th>{% endfor %}</tr>
+                        </thead>
+                        <tbody>
+                            {% for row in queryResult.rows %}
+                                <tr>{% for value in row %}<td>{{ value|escape }}</td>{% endfor %}</tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% if queryResult.truncated %}
+                    <p class="field-hint">Only the first {{ maxDisplayRows }} rows are displayed. Add a LIMIT clause to reduce the results fetched by Studio.</p>
+                {% endif %}
+            {% endif %}
+        </section>
+    {% endif %}
+
+    <script>
+        (() => {
+            'use strict';
+
+            const editor = document.getElementById('studio-sql');
+
+            // ---- History: clicking an entry restores its SQL into the editor without executing ----
+            function loadHistoryEntry(item) {
+                if (!editor || !item) return;
+                const sql = item.dataset.sql || '';
+                if (sql === '') return;
+                editor.value = sql;
+                editor.dispatchEvent(new Event('input', { bubbles: true }));
+                editor.focus();
+                document.querySelectorAll('.query-history-item.is-selected').forEach(el => el.classList.remove('is-selected'));
+                item.classList.add('is-selected');
+            }
+            window.loadHistoryEntry = loadHistoryEntry;
+
+            document.querySelectorAll('.query-history-item').forEach(item => {
+                item.addEventListener('click', (event) => {
+                    if (event.target.tagName === 'BUTTON') return;
+                    loadHistoryEntry(item);
+                });
+            });
+
+            // ---- History pagination: reset to page 1 whenever a filter is submitted ----
+            const filterForm = document.getElementById('history-filter-form');
+            if (filterForm) {
+                filterForm.addEventListener('submit', () => {
+                    const pageInput = document.getElementById('history-page');
+                    if (pageInput) pageInput.value = '1';
+                });
+            }
+
+            // ---- History pagination (delegated through data-history-page) ----
+            document.querySelectorAll('.history-pagination-prev, .history-pagination-next').forEach(function (button) {
+                button.addEventListener('click', function (event) {
+                    event.preventDefault();
+                    var page = parseInt(button.dataset.historyPage, 10);
+                    var input = document.getElementById('history-page');
+                    if (input && Number.isInteger(page) && page >= 1) {
+                        input.value = page;
+                        document.getElementById('history-filter-form').submit();
+                    }
+                });
+            });
+
+            // ---- Copy SQL to the clipboard, with brief visual feedback only on real success ----
+            function fallbackCopy(text) {
+                const area = document.createElement('textarea');
+                area.value = text;
+                area.style.position = 'fixed';
+                area.style.opacity = '0';
+                document.body.append(area);
+                area.focus();
+                area.select();
+                let ok = false;
+                try { ok = document.execCommand('copy'); } catch (e) { ok = false; } finally { area.remove(); }
+                return ok;
+            }
+            window.copyHistorySql = function (button) {
+                const item = button.closest('.query-history-item');
+                const sql = item?.dataset.sql || '';
+                if (!sql) return;
+                const label = button.textContent;
+                const flash = (text) => {
+                    button.textContent = text;
+                    setTimeout(() => { button.textContent = label; }, 1200);
+                };
+                if (navigator.clipboard?.writeText) {
+                    navigator.clipboard.writeText(sql).then(
+                        () => flash('Copied'),
+                        () => { flash(fallbackCopy(sql) ? 'Copied' : 'Copy failed'); },
+                    );
+                } else {
+                    flash(fallbackCopy(sql) ? 'Copied' : 'Copy failed');
+                }
+            };
+
+            // ---- Details: toggle the full statement and the engine error message ----
+            window.showHistoryDetail = function (button) {
+                const item = button.closest('.query-history-item');
+                const panel = item?.querySelector('.query-history-detail');
+                if (!panel) return;
+                panel.hidden = !panel.hidden;
+                button.textContent = panel.hidden ? 'Details' : 'Hide';
+            };
+
+            // ---- History dropdown above the terminal: restores the selected SQL without executing ----
+            const historySelect = document.getElementById('query-history');
+            if (editor && historySelect) {
+                historySelect.addEventListener('change', () => {
+                    const sql = historySelect.value;
+                    historySelect.selectedIndex = 0;
+                    if (!sql) return;
+                    editor.value = sql;
+                    editor.dispatchEvent(new Event('input', { bubbles: true }));
+                    editor.focus();
+                });
+            }
+
+            // ---- Visual builder: append an extra filter/join row ----
+            document.querySelectorAll('[data-add-row]').forEach(button => button.addEventListener('click', () => {
+                const container = document.getElementById(button.dataset.addRow);
+                const row = container.lastElementChild.cloneNode(true);
+                const index = container.children.length;
+                row.querySelectorAll('[name]').forEach(input => { input.name = input.name.replace(/\[\d+\]/, '[' + index + ']'); if (input.tagName === 'INPUT') input.value = ''; });
+                container.append(row);
+            }));
+
+            // ---- Results export ----
+            document.getElementById('export-query-csv')?.addEventListener('click', () => {
+                const tables = Array.from(document.querySelectorAll('.query-result-table'));
+                const sections = tables.map(table => Array.from(table.querySelectorAll('tr'), row => Array.from(row.cells, cell => '"' + cell.innerText.replace(/"/g, '""') + '"').join(',')).join('\r\n'));
+                const blob = new Blob([sections.join('\r\n\r\n')], {type:'text/csv;charset=utf-8'});
+                const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'studio-query-results.csv'; link.click(); URL.revokeObjectURL(link.href);
+            });
+        })();
+    </script>
+{% endblock %}

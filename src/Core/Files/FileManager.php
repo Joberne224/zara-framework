@@ -9,6 +9,7 @@ use Zara\Core\Files\Interfaces\UploadOriginCheckerInterface;
 use Zara\Core\Files\Exceptions\FileStorageException;
 use Zara\Core\Files\Exceptions\FileValidationException;
 use Zara\Core\Storage\DiskInterface;
+use Zara\Core\Storage\Exceptions\StorageException;
 use RuntimeException;
 use Throwable;
 
@@ -28,11 +29,13 @@ class FileManager implements FileManagerInterface
         'gif'  => ['image/gif'],
         'pdf'  => ['application/pdf'],
         'webp' => ['image/webp'],
+        'svg'  => ['image/svg+xml'],
     ];
 
     private array $allowedExtensions;
     private array $mimeTypes;
     private int $maxSize;
+    private readonly SvgValidator $svgValidator;
 
     /**
      * @param list<string> $allowedExtensions
@@ -65,6 +68,7 @@ class FileManager implements FileManagerInterface
 
         $this->allowedExtensions = array_values(array_unique($normalizedExtensions));
         $this->maxSize = $maxSize;
+        $this->svgValidator = new SvgValidator();
         $mimeTypes ??= self::ALLOWED_MIME_TYPES;
         $this->mimeTypes = [];
 
@@ -158,6 +162,16 @@ class FileManager implements FileManagerInterface
                 ));
             }
 
+            if ($ext === 'svg') {
+                $svgContents = @file_get_contents($file->getTmpName());
+                if ($svgContents === false || !$this->svgValidator->isSafe($svgContents)) {
+                    throw new FileValidationException(new FileValidationResult(
+                        false,
+                        ['SVG content is invalid or unsafe.'],
+                    ));
+                }
+            }
+
             if (!rewind($stream)) {
                 throw new RuntimeException('Failed to rewind the uploaded file.');
             }
@@ -214,6 +228,11 @@ class FileManager implements FileManagerInterface
                 if ($realMime === null || !in_array($realMime, $expectedMimes, true)) {
                     $errors[] = "File content does not match its extension" .
                         ($realMime !== null ? " (detected: {$realMime})." : '.');
+                } elseif ($ext === 'svg') {
+                    $contents = @file_get_contents($file->getTmpName());
+                    if ($contents === false || !$this->svgValidator->isSafe($contents)) {
+                        $errors[] = 'SVG content is invalid or unsafe.';
+                    }
                 }
             }
         }
@@ -229,7 +248,7 @@ class FileManager implements FileManagerInterface
 
         return $mime !== false ? $mime : null;
     }
-    
+
     public function delete(string $path): bool
     {
         try {

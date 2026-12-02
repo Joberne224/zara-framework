@@ -8,6 +8,6 @@ class UnwritableException extends StorageException
 {
     public function __construct(string $path)
     {
-        return parent::__construct(sprintf('Cannot write to path: "%s"', $path));
+        parent::__construct(sprintf('Cannot write to path: "%s"', $path));
     }
 }

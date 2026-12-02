@@ -11,7 +11,7 @@ final class Method implements MethodInterface
     private const ALLOWED_METHODS = [
         'GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS', 'TRACE', 'CONNECT'
     ];
-    
+
     private string $name;
 
     public function __construct(string $name)

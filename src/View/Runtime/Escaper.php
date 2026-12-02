@@ -18,7 +18,7 @@ final class Escaper
      * Ignore les instances de RawHtml pour permettre l'affichage brut volontaire.
      */
     public static function escape(mixed $value): string
-    { 
+    {
         if ($value instanceof RawHtml) {
             return (string) $value;
         }

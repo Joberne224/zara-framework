@@ -29,7 +29,7 @@ class Server
     public function uri(): string
     {
         return $this->params['REQUEST_URI'] ?? '/';
-    } 
+    }
     public function ip(): string
     {
         return $this->params['REMOTE_ADDR'] ?? '127.0.0.1';

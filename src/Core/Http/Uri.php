@@ -142,7 +142,7 @@ final class Uri implements UriInterface
      public function __toString(): string
     {
         $uri = '';
-        
+
         if ($this->scheme !== '') {
             $uri .= $this->scheme . '://';
         }
@@ -152,7 +152,7 @@ final class Uri implements UriInterface
                 $uri .= $this->userInfo . '@';
             }
             $uri .= $this->host;
-            
+
             if ($this->getPort() !== null) {
                 $uri .= ':' . $this->getPort();
             }

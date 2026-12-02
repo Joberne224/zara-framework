@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <title>Zara Database Admin</title>
+    <link rel="stylesheet" href="{{ urls.css }}">
+</head>
+<body>
+<div class="admin-app">
+    <header class="topbar">
+        <a class="brand" href="{{ urls.index }}"><span class="brand-mark">Z</span><span>Zara <strong>Framework</strong></span></a>
+        <div class="topbar-right"><span class="version-chip">DATABASE ADMIN · V14</span><span class="admin-indicator"><i></i> Admin session</span></div>
+    </header>
+
+    <main class="page-wrap">
+        <section class="page-intro"><div><div class="eyebrow">Framework module</div><h1>Database management</h1><p>Manage the schemas available through your MySQL connection.</p></div><span class="driver-chip"><i></i> MySQL</span></section>
+
+        {% if flashSuccess is not null %}<div class="notice success" role="status"><b>✓</b>{{ flashSuccess }}</div>{% endif %}
+        {% if flashError is not null %}<div class="notice error" role="alert"><b>!</b>{{ flashError }}</div>{% endif %}
+        {% if pageError is not null %}<div class="notice error" role="alert"><b>!</b>{{ pageError }}</div>{% endif %}
+
+        {% if overview is not null %}
+        {% include '@zara-database-admin/partials/metrics' %}
+        <div class="workspace">
+            {% include '@zara-database-admin/partials/sidebar' %}
+            <div class="main-column">
+                {% include '@zara-database-admin/partials/schema-info' %}
+                {% include '@zara-database-admin/partials/tables' %}
+                {% if selectedTable != '' %}{% include '@zara-database-admin/partials/columns' %}{% endif %}
+                {% include '@zara-database-admin/partials/danger-zone' %}
+            </div>
+        </div>
+        <footer class="page-footer">Zara Database Admin · DDL operations remain subject to the SQL account's privileges.</footer>
+        {% endif %}
+    </main>
+</div>
+<script src="{{ urls.js }}" defer></script>
+</body>
+</html>

@@ -4,13 +4,11 @@ declare(strict_types=1);
 use Zara\Core\Error\ErrorHandler;
 
 /**
- * This file enables the error handler globally.
+ * Enables the error handler as early as possible, before the framework boots.
  *
- * IMPORTANT — this file must be registered in composer.json:
- *
- *    "autoload": {
- *        "files": ["src/Internal/pre_boot_errors.php"]
- *    }
+ * Composer loads this file through the "autoload.file" entry of Zara's own
+ * composer.json ("src/Internalpre_boot_errors.php"). Application built on
+ * the framework have nothing to configure.
  */
 
 if (!defined('ZARA_SYSTEM_ERRORS_LOADED')) {
@@ -31,10 +29,21 @@ if (!defined('ZARA_SYSTEM_ERRORS_LOADED')) {
         return filter_var(trim($value), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
     };
 
-    /* Reads one .env value, including quotes, export prefixes and comments. */
+    /* Reads one process environment variable; null only when it is not defined ("0" is a value). */
+    $readProcessEnv = static function (string $name): ?string {
+        $value = getenv($name);
+
+        return $value === false ? null : $value;
+    };
+
+    /*
+     * Reads one .env value, including quotes, export prefixes and comments.
+     * When a name is defined several times, the last definition wins (as in Dotenv).
+     */
     $readEnvValue = static function (string $content, string $name): ?string {
+        $found = null;
+
         foreach (preg_split('/\R/', $content) ?: [] as $line) {
-            $line = preg_replace('/^\xEF\xBB\xBF/', '', $line);
             if (preg_match('/^\s*(?:export\s+)?' . preg_quote($name, '/') . '\s*=\s*(.*)$/', $line, $m) !== 1) {
                 continue;
             }
@@ -42,51 +51,45 @@ if (!defined('ZARA_SYSTEM_ERRORS_LOADED')) {
             $raw = trim($m[1]);
 
             if ($raw !== '' && ($raw[0] === '"' || $raw[0] === "'")) {
-                // Quoted: keep what is inside the quotes, ignore what follows.
-                $closing = strpos($raw, $raw[0], 1);
+                // Quoted: keep what is inside the quotes (a backslash escapes the next character).
+                $quote = $raw[0];
+                $length = strlen($raw);
+                $closing = false;
+
+                for ($i = 1; $i < $length; $i++) {
+                    if ($raw[$i] === '\\') {
+                        $i++;
+                    } elseif ($raw[$i] === $quote) {
+                        $closing = $i;
+                        break;
+                    }
+                }
+
                 $raw = $closing === false ? substr($raw, 1) : substr($raw, 1, $closing - 1);
             } else {
                 // Unquoted: an inline comment starts at " #".
                 $raw = preg_replace('/\s+#.*$/', '', $raw) ?? $raw;
             }
 
-            return $raw;
+            $found = $raw;
         }
 
-        return null;
+        return $found;
     };
 
     // Process environment takes precedence over .env, matching Dotenv::createImmutable().
-    $preBootEnvironment = $_SERVER['APP_ENV'] ?? (getenv('APP_ENV') ?: null);
-    $preBootRawDebug = $_SERVER['APP_DEBUG'] ?? (getenv('APP_DEBUG') ?: null);
+    $preBootEnvironment = $_SERVER['APP_ENV'] ?? $readProcessEnv('APP_ENV');
+    $preBootRawDebug = $_SERVER['APP_DEBUG'] ?? $readProcessEnv('APP_DEBUG');
 
     /*
-     * Locating the project root WITHOUT assuming how deep this file sits.
-     *
-     * Why dirname(__DIR__, 3) is broken: it assumes this file is always exactly
-     * 3 levels below the root. That is only true when this package is the root
-     * project (local development). Once it is installed as a dependency it lives
-     * in vendor/zara/src/Core/Internal/..., with extra levels in between, and
-     * dirname(__DIR__, 3) then points inside vendor/zara/ (or elsewhere), never
-     * at the real root.
-     *
-     * Solution: Composer\Autoload\ClassLoader is ALWAYS loaded once Composer's
-     * autoloader has started (guaranteed here, since this file is itself loaded
-     * through a Composer "autoload.files" entry). Its file ALWAYS lives at
-     * {vendor-dir}/composer/ClassLoader.php, whatever the vendor-dir is called
-     * and however deep this package is installed. Two dirname() calls therefore
-     * climb to the vendor folder, and a third one to the real root of the
-     * consuming project.
+     * Project root: the install path of Composer's root package. It does not
+     * depend on how deep this file sits, nor on where the vendor dir lives.
      */
     $rootDir = null;
 
-    if (class_exists(\Composer\Autoload\ClassLoader::class)) {
-        $classLoaderFile = (new \ReflectionClass(\Composer\Autoload\ClassLoader::class))->getFileName();
-
-        if ($classLoaderFile !== false) {
-            $vendorDir = dirname($classLoaderFile, 2); // .../vendor
-            $rootDir   = dirname($vendorDir);          // project root
-        }
+    if (class_exists(\Composer\InstalledVersions::class)) {
+        $installPath = \Composer\InstalledVersions::getRootPackage()['install_path'] ?? null;
+        $rootDir = is_string($installPath) ? (realpath($installPath) ?: null) : null;
     }
 
     if ($rootDir !== null) {
@@ -97,6 +100,11 @@ if (!defined('ZARA_SYSTEM_ERRORS_LOADED')) {
             $content = @file_get_contents($file);
 
             if ($content !== false) {
+                // A UTF-8 BOM can only start the file.
+                if (str_starts_with($content, "\xEF\xBB\xBF")) {
+                    $content = substr($content, 3);
+                }
+
                 $preBootEnvironment ??= $readEnvValue($content, 'APP_ENV');
                 $preBootRawDebug ??= $readEnvValue($content, 'APP_DEBUG');
             }
@@ -111,6 +119,5 @@ if (!defined('ZARA_SYSTEM_ERRORS_LOADED')) {
         : ($parseBool((string) $preBootRawDebug) ?? false);
     $preBootDebug = $isDevelopment && $configuredDebug;
 
-    ErrorHandler::create($preBootDebug)
-    ->register();
+    ErrorHandler::create($preBootDebug)->register();
 }

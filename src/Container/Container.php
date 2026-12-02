@@ -33,8 +33,8 @@ final class Container implements ContainerInterface, RequestBinderInterface
     ];
 
     public function __construct(string $projectRoot, ?LoggerInterface $logger = null)
-    { 
-        Env::init();  
+    {
+        Env::init();
         $this->parameters = new ParameterBag();
         $root = $this->assertValidProjectRoot($projectRoot);
 
@@ -52,7 +52,7 @@ final class Container implements ContainerInterface, RequestBinderInterface
         $this->registry        = new ServiceRegistry();
         $this->factory         = new ServiceFactory($this, $this->registry, $this->parameters, $this->reflectionCache);
         $this->configLoader    = new ConfigLoader($this, $this->registry, $this->parameters, $this->logger);
-        $this->validator       = new DependencyValidator($this->registry);
+        $this->validator       = new DependencyValidator();
     }
 
     public function useCompiledContainerIfAvailable(
@@ -75,8 +75,7 @@ final class Container implements ContainerInterface, RequestBinderInterface
         $this->factory = new CompiledFactoryAdapter(
             $compiled,
             $this->factory,
-            $this->registry,
-            $this->parameters
+            $this->registry
         );
 
         return $this;
@@ -107,7 +106,7 @@ final class Container implements ContainerInterface, RequestBinderInterface
         }
 
         $this->registry->assertAccessibleExternally($id);
-        
+
         return $this->registry->isAlias($id)
                || $this->registry->hasDefinition($id)
                || $this->registry->hasInstance($id)

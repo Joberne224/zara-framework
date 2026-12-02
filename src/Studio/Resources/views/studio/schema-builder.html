@@ -1,0 +1,218 @@
+{% extends 'layouts/studio' %}
+{% block title %}{{ pageTitle }}{% endblock %}
+{% block crumb %} schema{% endblock %}
+{% block body %}
+    <div class="database-heading">
+        <div>
+            <h1>{% if mode == 'create' %}Create table{% elseif mode == 'edit' %}Edit column{% else %}Add columns{% endif %}</h1>
+            <p>Review the generated SQL before applying schema changes to the active Studio database.</p>
+        </div>
+        <a class="btn" href="{{ cancelUrl }}">Cancel</a>
+    </div>
+
+    <section class="panel">
+        {% if formError is not empty %}
+            <div class="flash is-error" role="alert">{{ formError }}</div>
+        {% endif %}
+        <form method="post" action="{{ actionUrl }}" class="stack" id="schema-form" data-database-driver="{{ databaseDriver }}" data-mode="{{ mode }}">
+            <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+            <input type="hidden" name="previewFingerprint" value="{{ previewFingerprint }}">
+            {% if mode == 'edit' %}<input type="hidden" name="sourceColumn" value="{{ sourceColumn }}">{% endif %}
+            <template id="column-type-options">
+                {% for columnType in columnTypes %}<option value="{{ columnType.value }}">{{ columnType.label }}</option>{% endfor %}
+            </template>
+            <template id="foreign-reference-options"><option value="">No foreign key</option>{% for referenceOption in referenceOptions %}<option value="{{ referenceOption.value }}">{{ referenceOption.label }}</option>{% endfor %}</template>
+            {% if mode == 'create' %}
+                <label class="login-row">
+                    <span class="field-name">Table name</span>
+                    <input name="table" value="{{ tableName }}" pattern="[A-Za-z0-9_]+" required autocomplete="off">
+                    <span class="field-hint">Letters, numbers, and underscores only.</span>
+                </label>
+                {% if supportsTableOptions %}
+                    <label class="login-row">
+                        <span class="field-name">Storage engine</span>
+                        <select name="engine">
+                            <option value="" {% if selectedTableEngine == '' %}selected{% endif %}>Server default</option>
+                            {% if unavailableTableEngine is not empty %}<option value="{{ unavailableTableEngine }}" selected>{{ unavailableTableEngine }} · unavailable</option>{% endif %}
+                            {% for engine in tableEngines %}<option value="{{ engine.name }}" {% if engine.name == selectedTableEngine %}selected{% endif %}>{{ engine.name }}{% if engine.default %} · server default{% endif %}</option>{% endfor %}
+                        </select>
+                    </label>
+                    <label class="login-row">
+                        <span class="field-name">Collation</span>
+                        <select name="collation">
+                            <option value="" {% if selectedTableCollation == '' %}selected{% endif %}>Server default</option>
+                            {% if unavailableTableCollation is not empty %}<option value="{{ unavailableTableCollation }}" selected>{{ unavailableTableCollation }} · unavailable</option>{% endif %}
+                            {% for collation in tableCollations %}<option value="{{ collation.name }}" {% if collation.name == selectedTableCollation %}selected{% endif %}>{{ collation.name }}{% if collation.default %} · default for {{ collation.charset }}{% endif %}</option>{% endfor %}
+                        </select>
+                    </label>
+                {% endif %}
+            {% else %}
+                <p>Table: <strong>{{ tableName }}</strong></p>
+            {% endif %}
+
+            <div class="schema-columns">
+                <h2>Columns</h2>
+                {% if mode == 'alter' %}<p class="field-hint">To edit an existing column, return to Tables, expand “Edit column properties” for this table, then choose “Edit properties”.</p>{% endif %}
+                <div id="column-rows">
+                    {% for column in columns %}
+                        <div class="schema-column" data-column-row>
+                            <label><span class="field-hint">Name</span><input name="columns[{{ column.index }}][name]" value="{{ column.name }}" pattern="[A-Za-z0-9_]+" required autocomplete="off"></label>
+                            <label><span class="field-hint">Type</span>
+                                <select name="columns[{{ column.index }}][type]" data-column-type data-current="{{ column.type }}">
+                                    {% for columnType in columnTypes %}<option value="{{ columnType.value }}">{{ columnType.label }}</option>{% endfor %}
+                                </select>
+                            </label>
+                            <label data-length><span class="field-hint">Length</span><input type="number" min="1" max="65535" name="columns[{{ column.index }}][length]" value="{{ column.length }}"></label>
+                            <label data-precision><span class="field-hint">Precision</span><input type="number" min="1" max="65" name="columns[{{ column.index }}][precision]" value="{{ column.precision }}"></label>
+                            <label data-scale><span class="field-hint">Scale</span><input type="number" min="0" max="30" name="columns[{{ column.index }}][scale]" value="{{ column.scale }}"></label>
+                            <label data-allowed-values>
+                                <span class="field-hint">Allowed values · one per line</span>
+                                <textarea name="columns[{{ column.index }}][values]" rows="4" spellcheck="false">{{ column.values }}</textarea>
+                            </label>
+                            {% if mode == 'edit' %}
+                                <label><span class="field-hint">Default action</span>
+                                    <select name="defaultAction" data-default-action data-current="{{ column.defaultAction }}">
+                                        <option value="keep">Keep existing</option>
+                                        <option value="set">Set value</option>
+                                        <option value="remove">Remove default</option>
+                                    </select>
+                                </label>
+                                <label>
+                                    <span class="field-hint">Current default: {% if column.hasDefault %}<code>{{ column.currentDefault }}</code>{% else %}none{% endif %}</span>
+                                    <input name="columns[{{ column.index }}][default]" value="{{ column.default }}" data-default-value autocomplete="off">
+                                </label>
+                            {% else %}
+                                <label><span class="field-hint">Default</span><input name="columns[{{ column.index }}][default]" value="{{ column.default }}" autocomplete="off"></label>
+                            {% endif %}
+                            <label class="schema-check"><input type="checkbox" name="columns[{{ column.index }}][nullable]" value="1" data-checked="{{ column.nullable }}"> Nullable</label>
+                            {% if mode != 'edit' %}
+                                <label><span class="field-hint">References</span><select name="columns[{{ column.index }}][reference]" data-reference data-current="{{ column.reference }}"></select></label>
+                                <label><span class="field-hint">On delete</span><select name="columns[{{ column.index }}][onDelete]" data-action="onDelete" data-current="{{ column.onDelete }}"><option>RESTRICT</option><option>CASCADE</option><option>SET NULL</option><option>NO ACTION</option></select></label>
+                                <label><span class="field-hint">On update</span><select name="columns[{{ column.index }}][onUpdate]" data-action="onUpdate" data-current="{{ column.onUpdate }}"><option>RESTRICT</option><option>CASCADE</option><option>SET NULL</option><option>NO ACTION</option></select></label>
+                            {% endif %}
+                            <label class="schema-check" data-unsigned><input type="checkbox" name="columns[{{ column.index }}][unsigned]" value="1" data-checked="{{ column.unsigned }}"> Unsigned</label>
+                            {% if mode != 'edit' %}<label class="schema-check"><input type="checkbox" name="columns[{{ column.index }}][unique]" value="1" data-checked="{{ column.unique }}"> Unique</label>{% endif %}
+                            {% if mode == 'create' %}
+                                <label class="schema-check"><input type="checkbox" name="columns[{{ column.index }}][primary]" value="1" data-checked="{{ column.primary }}"> Primary key</label>
+                                <label class="schema-check schema-auto-increment"><input type="checkbox" name="columns[{{ column.index }}][autoIncrement]" value="1" data-checked="{{ column.autoIncrement }}"> Auto-increment</label>
+                            {% endif %}
+                            {% if mode != 'edit' %}<button class="btn btn-small remove-column" type="button" aria-label="Remove column">Remove</button>{% endif %}
+                        </div>
+                    {% endfor %}
+                </div>
+                {% if mode != 'edit' %}<button class="btn" id="add-column" type="button">Add column</button>{% endif %}
+                {% if mode == 'edit' %}<p id="column-edit-hint" class="field-hint">Choose whether to keep, set, or remove the default. Existing indexes are preserved; primary keys and auto-increment columns cannot be edited. SQLite supports renaming only.</p>{% endif %}
+            </div>
+
+            {% if previewSql is not empty %}
+                <section class="command-result">
+                    <h2>SQL preview</h2>
+                    <pre class="command-output">{% for statement in previewSql %}{{ statement }};
+{% endfor %}</pre>
+                </section>
+            {% endif %}
+            <div class="toolbar">
+                <button class="btn" type="submit" name="intent" value="preview">Preview SQL</button>
+                {% if previewSql is not empty %}
+                    <button class="btn btn-primary" type="submit" name="intent" value="create">{% if mode == 'create' %}Create table{% elseif mode == 'edit' %}Apply column change{% else %}Apply columns{% endif %}</button>
+                {% endif %}
+            </div>
+        </form>
+    </section>
+    <script>
+        (() => {
+            const rows = document.getElementById('column-rows');
+            const add = document.getElementById('add-column');
+            const typeOptions = document.getElementById('column-type-options');
+            const referenceOptions = document.getElementById('foreign-reference-options');
+            const schemaForm = document.getElementById('schema-form');
+            const databaseDriver = schemaForm.dataset.databaseDriver;
+            let nextIndex = Math.max(-1, ...Array.from(rows.children, (row) => Number(row.querySelector('[name*="[name]"]').name.match(/columns\[(\d+)\]/)?.[1] ?? -1))) + 1;
+            const updateRow = (row) => {
+                const type = row.querySelector('[data-column-type]').value;
+                row.querySelector('[data-length]')?.toggleAttribute('hidden', type !== 'string' && !(type === 'binary' && databaseDriver === 'mysql'));
+                row.querySelector('[data-precision]')?.toggleAttribute('hidden', type !== 'decimal');
+                row.querySelector('[data-scale]')?.toggleAttribute('hidden', type !== 'decimal');
+                row.querySelector('[data-allowed-values]')?.toggleAttribute('hidden', type !== 'enum' && type !== 'set');
+                const unsigned = row.querySelector('[data-unsigned]');
+                if (unsigned) {
+                    const available = databaseDriver === 'mysql' && (type === 'integer' || type === 'bigInteger');
+                    unsigned.toggleAttribute('hidden', !available);
+                    const checkbox = unsigned.querySelector('input');
+                    if (!available) {
+                        checkbox.checked = false;
+                    }
+                }
+                const defaultAction = row.querySelector('[data-default-action]');
+                const defaultValue = row.querySelector('[data-default-value]');
+                if (defaultAction && defaultValue) {
+                    defaultValue.disabled = defaultAction.value !== 'set';
+                }
+                const autoIncrement = row.querySelector('[name$="[autoIncrement]"]');
+                if (autoIncrement) {
+                    const integerType = type === 'integer' || type === 'bigInteger';
+                    autoIncrement.disabled = !integerType || (databaseDriver === 'sqlite' && type === 'bigInteger');
+                    if (autoIncrement.disabled) {
+                        autoIncrement.checked = false;
+                    }
+                    row.classList.toggle('is-auto-increment', autoIncrement.checked);
+                }
+            };
+            rows.querySelectorAll('[data-column-row]').forEach((row) => {
+                const type = row.querySelector('[data-column-type]');
+                type.value = type.dataset.current || 'string';
+                row.querySelectorAll('[data-checked]').forEach((checkbox) => {
+                    checkbox.checked = checkbox.dataset.checked === '1';
+                });
+                const reference = row.querySelector('[data-reference]');
+                if (reference) {
+                    reference.innerHTML = referenceOptions.innerHTML;
+                    reference.value = reference.dataset.current || '';
+                }
+                row.querySelectorAll('[data-action]').forEach((select) => {
+                    select.value = select.dataset.current || 'RESTRICT';
+                });
+                const defaultAction = row.querySelector('[data-default-action]');
+                if (defaultAction) {
+                    defaultAction.value = defaultAction.dataset.current || 'keep';
+                    defaultAction.addEventListener('change', () => updateRow(row));
+                }
+                updateRow(row);
+                type.addEventListener('change', () => updateRow(row));
+                row.querySelector('.remove-column')?.addEventListener('click', () => row.remove());
+            });
+            add?.addEventListener('click', () => {
+                const row = document.createElement('div');
+                row.className = 'schema-column';
+                row.dataset.columnRow = '';
+                row.innerHTML = `
+                    <label><span class="field-hint">Name</span><input name="columns[${nextIndex}][name]" pattern="[A-Za-z0-9_]+" required autocomplete="off"></label>
+                    <label><span class="field-hint">Type</span><select name="columns[${nextIndex}][type]" data-column-type></select></label>
+                    <label data-length><span class="field-hint">Length</span><input type="number" min="1" max="65535" name="columns[${nextIndex}][length]" value="255"></label>
+                    <label data-precision hidden><span class="field-hint">Precision</span><input type="number" min="1" max="65" name="columns[${nextIndex}][precision]" value="10"></label>
+                    <label data-scale hidden><span class="field-hint">Scale</span><input type="number" min="0" max="30" name="columns[${nextIndex}][scale]" value="2"></label>
+                    <label data-allowed-values hidden><span class="field-hint">Allowed values · one per line</span><textarea name="columns[${nextIndex}][values]" rows="4" spellcheck="false"></textarea></label>
+                    <label><span class="field-hint">Default</span><input name="columns[${nextIndex}][default]" autocomplete="off"></label>
+                    <label class="schema-check"><input type="checkbox" name="columns[${nextIndex}][nullable]" value="1" checked> Nullable</label>
+                    <label class="schema-check" data-unsigned><input type="checkbox" name="columns[${nextIndex}][unsigned]" value="1"> Unsigned</label>
+                    <label class="schema-check"><input type="checkbox" name="columns[${nextIndex}][unique]" value="1"> Unique</label>
+                    ${schemaForm.dataset.mode !== 'edit' ? `
+                    <label><span class="field-hint">References</span><select name="columns[${nextIndex}][reference]" data-reference></select></label>
+                    <label><span class="field-hint">On delete</span><select name="columns[${nextIndex}][onDelete]" data-action="onDelete"><option>RESTRICT</option><option>CASCADE</option><option>SET NULL</option><option>NO ACTION</option></select></label>
+                    <label><span class="field-hint">On update</span><select name="columns[${nextIndex}][onUpdate]" data-action="onUpdate"><option>RESTRICT</option><option>CASCADE</option><option>SET NULL</option><option>NO ACTION</option></select></label>` : ''}
+                    ${schemaForm.dataset.mode === 'create' ? `
+                    <label class="schema-check"><input type="checkbox" name="columns[${nextIndex}][primary]" value="1"> Primary key</label>
+                    <label class="schema-check schema-auto-increment"><input type="checkbox" name="columns[${nextIndex}][autoIncrement]" value="1"> Auto-increment</label>` : ''}
+                    <button class="btn btn-small remove-column" type="button" aria-label="Remove column">Remove</button>`;
+                row.querySelector('[data-column-type]').innerHTML = typeOptions.innerHTML;
+                const reference = row.querySelector('[data-reference]');
+                if (reference) reference.innerHTML = referenceOptions.innerHTML;
+                row.querySelector('[data-column-type]').addEventListener('change', () => updateRow(row));
+                row.querySelector('.remove-column').addEventListener('click', () => row.remove());
+                updateRow(row);
+                rows.append(row);
+                nextIndex++;
+            });
+        })();
+    </script>
+{% endblock %}

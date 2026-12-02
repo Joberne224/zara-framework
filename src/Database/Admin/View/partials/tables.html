@@ -1,0 +1,12 @@
+<section class="card object-card"><div class="section-heading"><div><div class="section-kicker">Structure</div><h2>Tables</h2><p>Create, inspect, or delete tables in this schema.</p></div></div>
+    <form method="post" action="{{ urls.createTable }}" class="create-inline"><input type="hidden" name="{{ csrfField }}" value="{{ csrfToken }}"><input type="hidden" name="database" value="{{ overview.selectedDatabase }}"><label class="sr-only" for="new-table">Table name</label><input id="new-table" name="table" type="text" maxlength="64" pattern="[A-Za-z_][A-Za-z0-9_]{0,63}" placeholder="New table name" required><button class="button primary" type="submit">+ Add table</button></form>
+    {% if tableRows %}
+    <div class="table-scroll"><table><thead><tr><th>Table</th><th>Type</th><th>Engine</th><th>Estimated rows</th><th>Size</th><th>Actions</th></tr></thead><tbody>
+        {% for table in tableRows %}
+        <tr class="{{ table.rowClass }}"><td><a class="table-link" href="{{ table.url }}"><span>▤</span>{{ table.table_name }}</a></td><td><span class="type-pill">{{ table.table_type }}</span></td><td>{{ table.engine }}</td><td>{{ table.row_estimate }}</td><td>{{ table.size_bytes }} B</td><td class="actions">{% if table.baseTable %}<a href="{{ table.url }}">Columns</a><form method="post" action="{{ urls.dropTable }}" data-confirm-message="Permanently delete this table and all of its data?" data-confirm-target="{{ table.table_name }}"><input type="hidden" name="{{ csrfField }}" value="{{ csrfToken }}"><input type="hidden" name="database" value="{{ overview.selectedDatabase }}"><input type="hidden" name="table" value="{{ table.table_name }}"><input type="hidden" name="confirmation" value=""><button class="text-danger" type="submit">Delete</button></form>{% else %}<span class="muted">View</span>{% endif %}</td></tr>
+        {% endfor %}
+    </tbody></table></div>
+    {% else %}
+    <div class="empty-state"><span>▦</span><strong>No tables in this database</strong><p>Add a table to start structuring your data.</p></div>
+    {% endif %}
+</section>

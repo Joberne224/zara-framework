@@ -31,7 +31,7 @@ final class ErrorHandler
 {
     private RendererInterface $renderer;
     private ?self $previousActive = null;
-    
+
     /** Prevents recursive failures if an error renderer itself crashes. */
     private bool $isHandlingException = false;
 
@@ -126,8 +126,8 @@ final class ErrorHandler
         self::$active = $this->previousActive;
         $this->previousActive = null;
         Debug::enable(
-            self::$active?->debug ?? false,
-            self::$active?->editor ?? 'vscode',
+            self::$active->debug ?? false,
+            self::$active->editor ?? 'vscode',
         );
     }
 
@@ -187,7 +187,7 @@ final class ErrorHandler
 
         if (!headers_sent()) {
             http_response_code($statusCode);
-            
+
             // Select the response format based on the request.
             $contentType = $this->shouldRenderJson() ? 'application/json' : 'text/html';
             header("Content-Type: {$contentType}; charset=UTF-8");

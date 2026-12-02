@@ -7,11 +7,11 @@ namespace Zara\Core\Http;
 /**
  * HTTP Status Codes
  * This class defines constants for HTTP status codes as per RFC 7231 and other relevant RFCs.
- * It provides a structured way to reference HTTP status codes throughout the application.  
+ * It provides a structured way to reference HTTP status codes throughout the application.
  * @package App\Core\Http
  */
 final class HttpStatusCode
-{  
+{
     // 1xx Informational
     public const CONTINUE = 100; // RFC 7231, "Continue"
     public const SWITCHING_PROTOCOLS = 101; // RFC 7231, "Switching Protocols"
@@ -53,10 +53,10 @@ final class HttpStatusCode
     public const PRECONDITION_FAILED = 412;
     public const REQUEST_ENTITY_TOO_LARGE = 413; // RFC 7231, "Request Entity Too Large"
     public const REQUEST_URI_TOO_LONG = 414; // RFC 7231, "Request URI Too Long"
-    public const UNSUPPORTED_MEDIA_TYPE = 415; // RFC 7231, 
+    public const UNSUPPORTED_MEDIA_TYPE = 415; // RFC 7231,
     public const RANGE_NOT_SATISFIABLE = 416; // RFC 7233, "Range Not Satisfiable"
     public const EXPECTATION_FAILED = 417; // RFC 7231, "Expectation Failed
-    public const IM_A_TEAPOT = 418; // RFC 7168, "I'm a teapot 
+    public const IM_A_TEAPOT = 418; // RFC 7168, "I'm a teapot
     public const UNPROCESSABLE_ENTITY = 422; // RFC 4918, WebDAV, "Unprocessable Entity"
     public const LOCKED = 423; // RFC 4918, "Locked"
     public const FAILED_DEPENDENCY = 424; // RFC 4918, "Failed Dependency"
@@ -64,11 +64,11 @@ final class HttpStatusCode
     public const UPGRADE_REQUIRED = 426; // RFC 7231, "Upgrade Required"
     public const PRECONDITION_REQUIRED = 428; // RFC 6585, "Precondition Required"
     public const TOO_MANY_REQUESTS = 429; // RFC 6585, "Too Many Requests"
-    public const REQUEST_HEADER_FIELDS_TOO_LARGE = 431; // RFC 6585, "Request Header Fields Too Large"           
+    public const REQUEST_HEADER_FIELDS_TOO_LARGE = 431; // RFC 6585, "Request Header Fields Too Large"
     public const REQUEST_HEADER_TOO_LARGE = 494; // Nginx, "Request Header Too Large"
      public const CLIENT_CLOSED_REQUEST = 499; // Nginx, "Client Closed Request"
     public const UNAVAILABLE_FOR_LEGAL_REASONS = 451; // RFC 7725, "Unavailable For Legal Reasons"
-   
+
     // 5xx Server Error
     public const INTERNAL_SERVER_ERROR = 500;
     public const NOT_IMPLEMENTED = 501;
@@ -80,10 +80,10 @@ final class HttpStatusCode
     public const INSUFFICIENT_STORAGE = 507; // RFC 4918, WebDAV, "Insufficient Storage"
     public const LOOP_DETECTED = 508; // RFC 5842, WebDAV, "Loop Detected"
     public const NOT_EXTENDED = 510; // RFC 2774, "Not Extended"
-    public const NETWORK_AUTHENTICATION_REQUIRED = 511; // RFC 6585, "Network Authentication Required"  
+    public const NETWORK_AUTHENTICATION_REQUIRED = 511; // RFC 6585, "Network Authentication Required"
     public const NETWORK_READ_TIMEOUT_ERROR = 598; // RFC 2326, "Network Read Timeout Error"
     public const NETWORK_CONNECT_TIMEOUT_ERROR = 599; // RFC 2326, "Network Connect Timeout Error"
-    public const UNKNOWN = 520; // Cloudflare, "Unknown Error"      
+    public const UNKNOWN = 520; // Cloudflare, "Unknown Error"
     public const WEB_SERVER_IS_DOWN = 521; // Cloudflare, "Web Server Is Down"
     public const CONNECTION_TIMED_OUT = 522; // Cloudflare, "Connection Timed Out"
     public const ORIGIN_IS_UNREACHABLE = 523; // Cloudflare, "Origin Is Unreachable"
@@ -100,5 +100,5 @@ final class HttpStatusCode
      * Prevent instantiation of this class
      */
     private function __construct() {}
-    private function __clone() {}      
+    private function __clone() {}
 }

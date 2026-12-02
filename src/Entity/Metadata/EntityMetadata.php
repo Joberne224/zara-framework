@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Zara\Entity\Metadata;
 
-use Zara\Entity\Relation\RelationMetadataInterface;
+use Zara\Entity\Relation\Interfaces\RelationMetadataInterface;
 
 final class EntityMetadata
 {

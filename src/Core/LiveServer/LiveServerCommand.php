@@ -24,29 +24,47 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'serve:live', description: 'Launch the development server with live reload')]
 final class LiveServerCommand extends Command
 {
-    private const DEFAULT_HOST     = 'localhost';
-    private const DEFAULT_APP_PORT = '8000';
-    private const DEFAULT_SSE_PORT = '8001';
+    public const DEFAULT_HOST     = 'localhost';
+    public const DEFAULT_APP_PORT = 8081;
+    public const DEFAULT_SSE_PORT = 8002;
 
-    public function __construct(private readonly string $basePath)
-    {
+    public function __construct(
+        private readonly string $basePath,
+        private readonly string $defaultHost = self::DEFAULT_HOST,
+        private readonly int $defaultAppPort = self::DEFAULT_APP_PORT,
+        private readonly int $defaultSsePort = self::DEFAULT_SSE_PORT,
+    ) {
         parent::__construct();
     }
 
     protected function configure(): void
     {
         $this
-            ->addOption('host',     null, InputOption::VALUE_OPTIONAL, 'Server host', self::DEFAULT_HOST)
-            ->addOption('port',     'p',  InputOption::VALUE_OPTIONAL, 'Application server port', self::DEFAULT_APP_PORT)
-            ->addOption('sse-port', null, InputOption::VALUE_OPTIONAL, 'SSE server port', self::DEFAULT_SSE_PORT);
+            ->addOption('host', null, InputOption::VALUE_OPTIONAL, 'Server host', $this->defaultHost)
+            ->addOption('port', 'p', InputOption::VALUE_OPTIONAL, 'Application server port', (string) $this->defaultAppPort)
+            ->addOption('sse-port', null, InputOption::VALUE_OPTIONAL, 'SSE server port', (string) $this->defaultSsePort);
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io      = new SymfonyStyle($input, $output);
         $host    = (string) $input->getOption('host');
-        $appPort = (int)    $input->getOption('port');
-        $ssePort = (int)    $input->getOption('sse-port');
+        $appPort = filter_var(
+            (string) $input->getOption('port'),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1, 'max_range' => 65535]],
+        );
+        $ssePort = filter_var(
+            (string) $input->getOption('sse-port'),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1, 'max_range' => 65535]],
+        );
+
+        if ($host === '' || $appPort === false || $ssePort === false || $appPort === $ssePort) {
+            $io->error('Provide a non-empty host and two distinct ports between 1 and 65535.');
+
+            return Command::FAILURE;
+        }
 
         $config = WatchConfig::default($this->basePath, $host, $appPort, $ssePort);
 
@@ -56,9 +74,29 @@ final class LiveServerCommand extends Command
         }
 
         $signal = new ChangeSignal($config->signalPath);
+        if (file_exists($signal->getPath()) && !unlink($signal->getPath())) {
+            $io->error("Unable to clear stale live reload signal: {$signal->getPath()}");
 
-        $appProcess = $this->startAppServer($config);
-        $sseProcess = $this->startSseServer($config);
+            return Command::FAILURE;
+        }
+
+        $appProcess = null;
+        $sseProcess = null;
+
+        try {
+            $appProcess = $this->startAppServer($config);
+            $sseProcess = $this->startSseServer($config);
+
+            usleep(250_000);
+            $this->assertProcessRunning($appProcess, 'Application');
+            $this->assertProcessRunning($sseProcess, 'SSE');
+        } catch (\RuntimeException $exception) {
+            $this->terminateProcess($appProcess);
+            $this->terminateProcess($sseProcess);
+            $io->error($exception->getMessage());
+
+            return Command::FAILURE;
+        }
 
         // Cleanup is guaranteed even on Ctrl+C.
         $this->registerShutdown($appProcess, $sseProcess, $signal);
@@ -73,40 +111,46 @@ final class LiveServerCommand extends Command
                 sprintf('  <fg=yellow>~</> Changed: <fg=gray>%s</>', $this->relativize($file, $this->basePath))
             ),
         ))->watch();
-
-        // Never reached, but required by the type analysis for watch(): never.
-        return Command::SUCCESS;
     }
 
     // -------------------------------------------------------------------------
-    // Processus
+    // Processes
     // -------------------------------------------------------------------------
 
     /** @return resource */
     private function startAppServer(WatchConfig $config): mixed
     {
-        $cmd = sprintf(
-            'php -S %s -t %s',
-            escapeshellarg("{$config->host}:{$config->appPort}"),
-            escapeshellarg($config->documentRoot),
-        );
+        $cmd = [
+            PHP_BINARY,
+            '-S',
+            "{$config->host}:{$config->appPort}",
+            '-t',
+            $config->documentRoot,
+            __DIR__ . '/app-entrypoint.php',
+        ];
 
-        return $this->openProcess($cmd);
+        return $this->openProcess($cmd, [
+            'ZARA_DOCUMENT_ROOT' => $config->documentRoot,
+            'ZARA_LIVE_SERVER' => '1',
+            'ZARA_LIVE_SERVER_HOST' => $config->host,
+            'ZARA_LIVE_SERVER_SSE_PORT' => (string) $config->ssePort,
+        ]);
     }
 
     /** @return resource */
     private function startSseServer(WatchConfig $config): mixed
     {
         $autoload = $this->basePath . '/vendor/autoload.php';
-    
-        $cmd = sprintf(
-            'php -S %s %s',
-            escapeshellarg("{$config->host}:{$config->ssePort}"),
-            escapeshellarg(SseHandler::entrypointPath()),
-        );
 
-        // Environment variables pass context to sse-entrypoint.php without
-        // requiring CLI arguments.
+        $cmd = [
+            PHP_BINARY,
+            '-S',
+            "{$config->host}:{$config->ssePort}",
+            SseHandler::entrypointPath(),
+        ];
+
+        // Pass context to sse-entrypoint.php through environment variables
+        // rather than CLI arguments.
         return $this->openProcess($cmd, [
             'ZARA_AUTOLOAD'    => $autoload,
             'ZARA_SIGNAL_PATH' => $config->signalPath,
@@ -114,33 +158,45 @@ final class LiveServerCommand extends Command
     }
 
     /**
+     * @param list<string> $command
      * @param array<string, string> $env
      * @return resource
      */
-    private function openProcess(string $cmd, array $env = []): mixed
+    private function openProcess(array $command, array $env = []): mixed
     {
         $descriptor = [
             0 => ['pipe', 'r'],  // stdin
-            1 => ['pipe', 'w'],  // stdout (ignored)
-            2 => ['pipe', 'w'],  // stderr (ignored)
+            1 => ['file', 'php://stdout', 'a'],
+            2 => ['file', 'php://stderr', 'a'],
         ];
 
-        // proc_open() replaces the inherited environment whenever $env is not
-        // empty, instead of merging with it. The child process would otherwise
-        // lose PATH, HOME, etc. We explicitly merge the current environment and
-        // let $env win on key collisions.
-        $process = proc_open($cmd, $descriptor, $pipes, null, $env ? $env + getenv() : null);
+        $process = proc_open(
+            $command,
+            $descriptor,
+            $pipes,
+            null,
+            $env === [] ? null : array_replace(getenv(), $env),
+        );
 
         if ($process === false) {
-            throw new \RuntimeException("Unable to start process: {$cmd}");
+            throw new \RuntimeException(
+                'Unable to start process: ' . implode(' ', $command)
+            );
         }
 
-        // Close the unused pipes so they do not block the child process.
         fclose($pipes[0]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
 
         return $process;
+    }
+
+    /** @param resource|null $process */
+    private function assertProcessRunning(mixed $process, string $name): void
+    {
+        if (!is_resource($process) || !proc_get_status($process)['running']) {
+            throw new \RuntimeException(
+                "{$name} server failed to start. Check whether its port is already in use."
+            );
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -163,7 +219,7 @@ final class LiveServerCommand extends Command
         });
     }
 
-    /** @param resource $process */
+    /** @param resource|null $process */
     private function terminateProcess(mixed $process): void
     {
         if (is_resource($process)) {
@@ -173,7 +229,7 @@ final class LiveServerCommand extends Command
     }
 
     // -------------------------------------------------------------------------
-    // UI
+    // User interface
     // -------------------------------------------------------------------------
 
     private function renderBanner(SymfonyStyle $io, WatchConfig $config): void

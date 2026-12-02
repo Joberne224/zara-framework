@@ -46,6 +46,11 @@ final class MetadataFactory
             $idAttrs = $property->getAttributes(Id::class);
             $versionAttrs = $property->getAttributes(Version::class);
             $columnAttrs = $property->getAttributes(Column::class);
+            $relationAttrs = array_merge(
+                $property->getAttributes(OneToMany::class),
+                $property->getAttributes(ManyToOne::class),
+                $property->getAttributes(ManyToMany::class),
+            );
 
             // #[Id]/#[Version]/#[Column] are standalone and self-sufficient —
             // each one registers its own column on its own. More than one on
@@ -55,9 +60,9 @@ final class MetadataFactory
             // detectable at all: whichever branch ran first would otherwise
             // silently register the property under its own column name and
             // never look at the others.
-            if (count($idAttrs) + count($versionAttrs) + count($columnAttrs) > 1) {
+            if (count($idAttrs) + count($versionAttrs) + count($columnAttrs) + count($relationAttrs) > 1) {
                 throw new \LogicException(sprintf(
-                    '%s::$%s declares more than one of #[Id]/#[Version]/#[Column] — a property can only have one.',
+                    '%s::$%s declares more than one of #[Id]/#[Version]/#[Column]/#[OneToMany]/#[ManyToOne]/#[ManyToMany] — a property can only have one.',
                     $property->getDeclaringClass()->getName(),
                     $property->getName(),
                 ));

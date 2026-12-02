@@ -1,0 +1,7 @@
+{% extends 'layouts/studio' %}
+{% block title %}Record · {{ tableName }} · Studio{% endblock %}
+{% block crumb %} {{ tableName }} / record{% endblock %}
+{% block body %}
+<div class="database-heading"><div><div class="studio-eyebrow">Data browser · {{ tableName }}</div><h1>Record details</h1><p>Typed values are displayed safely; long values can be expanded in place.</p></div><div class="toolbar"><a class="btn" href="{{ backUrl }}">Back to rows</a><a class="btn btn-primary" href="{{ editUrl }}">Edit record</a></div></div>
+<section class="panel"><table class="grid"><thead><tr><th>Column</th><th>Type</th><th>Value</th></tr></thead><tbody>{% for field in fields %}<tr><th>{{ field.name }}</th><td><code>{{ field.type }}</code></td><td>{!! field.html !!}</td></tr>{% endfor %}</tbody></table></section>
+{% endblock %}

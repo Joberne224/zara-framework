@@ -1,0 +1,55 @@
+{% extends 'layouts/studio' %}
+{% block title %}Import preview · {{ tableName }} · Studio{% endblock %}
+{% block crumb %} {{ tableName }} / import preview{% endblock %}
+{% block status %}{{ importRowCount }} rows · {{ importFormatLabel }}{% endblock %}
+{% block body %}
+    <div class="database-heading">
+        <div>
+            <div class="studio-eyebrow">Review before writing</div>
+            <h1>Import preview</h1>
+            <p>{{ importFileName }} · {{ importFormatLabel }} · {{ importByteCount }} bytes · {{ importRowCount }} record(s) for <strong>{{ tableName }}</strong></p>
+        </div>
+    </div>
+
+    {% if importNotices is not empty %}
+        <div class="import-notices" role="status"><strong>Notices</strong><ul>{% for notice in importNotices %}<li>{{ notice }}</li>{% endfor %}</ul></div>
+    {% endif %}
+
+    <div class="panel import-preview-note">
+        <strong>No data has been changed yet.</strong>
+        <span>Confirm to append the rows shown below. Existing rows will be kept. The import is atomic: any database constraint error cancels the entire batch.</span>
+    </div>
+
+    <div class="import-preview-table-wrap">
+        <table class="grid">
+            <thead>
+                <tr>
+                    {% for column in importColumns %}
+                        <th>{{ column }}</th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in importPreviewRows %}
+                    <tr>
+                        {% for cell in row.cells %}
+                            <td>{{ cell.value }}</td>
+                        {% endfor %}
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if importPreviewOmitted > 0 %}
+        <p class="field-hint">Showing the first {{ importPreviewRowsShown }} rows; {{ importPreviewOmitted }} more will be imported.</p>
+    {% endif %}
+
+    <form class="toolbar import-confirm" method="post" action="{{ importAction }}" data-studio-confirm data-confirm-title="Import {{ importRowCount }} rows?" data-confirm-message="Rows will be appended to {{ tableName }}. Existing data will not be changed." data-confirm-label="Import {{ importRowCount }} rows">
+        <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+        <input type="hidden" name="stage" value="import">
+        <input type="hidden" name="preview_id" value="{{ importPreviewId }}">
+        <button class="btn btn-primary" type="submit">Import {{ importRowCount }} rows</button>
+        <a class="btn" href="{{ cancelUrl }}">Cancel</a>
+        <span class="field-hint">This preview expires after 10 minutes.</span>
+    </form>
+{% endblock %}

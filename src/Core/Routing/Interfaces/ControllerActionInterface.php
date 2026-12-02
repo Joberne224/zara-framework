@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Zara\Core\Routing;
+namespace Zara\Core\Routing\Interfaces;
 
 /**
  * Contract representing a resolved and validated controller action.

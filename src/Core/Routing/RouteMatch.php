@@ -8,7 +8,7 @@ use Zara\Core\Routing\Interfaces\RouteMatchInterface;
 /**
  * Représente le résultat d'une correspondance entre une requête et une route.
  */
-final class RouteMatch implements RouteMatchInterface 
+final class RouteMatch implements RouteMatchInterface
 {
     /** @var callable|array|string */
     private mixed $callable;
@@ -25,7 +25,7 @@ final class RouteMatch implements RouteMatchInterface
         private readonly string $namespace = '',
         private readonly ?string $class = null,
         private readonly ?string $method = null,
-        private readonly ?string $name = null, 
+        private readonly ?string $name = null,
     ) {
         $this->callable = $callable;
     }
@@ -62,7 +62,7 @@ final class RouteMatch implements RouteMatchInterface
     {
         return $this->method;
     }
-    
+
     public function getName(): ?string
     {
         return $this->name;

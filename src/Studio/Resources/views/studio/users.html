@@ -1,0 +1,68 @@
+{% extends 'layouts/studio' %}
+{% block title %}Users and permissions · Studio{% endblock %}
+{% block status %}Users and permissions{% endblock %}
+{% block body %}
+<div class="panel">
+    <h2>Database accounts</h2>
+    <p>These are accounts and grants managed by the connected database server. They are separate from the Studio administrator login.</p>
+    {% if profile is empty %}
+        <p>Connect to a database to inspect its users, roles and privileges.</p><a class="btn btn-primary" href="{{ connectionUrl }}">Configure connection</a>
+    {% else %}
+        <p><strong>Connected as:</strong> {{ databaseUser }} · <strong>Database:</strong> {{ profile.database }}</p>
+        {% if error %}<p class="flash is-error">{{ error }}</p>{% endif %}
+        {% if profile.driver == 'sqlite' %}<p>SQLite has no server accounts, roles or SQL grants. Access is controlled by the database file's operating system permissions.</p>{% endif %}
+        {% if accounts is not empty %}
+        <h3>Users and roles</h3>
+        <table class="grid"><thead><tr><th>Account / role</th><th>Scope</th><th>State and attributes</th>{% if canManageDatabaseUsers %}<th>Actions</th>{% endif %}</tr></thead><tbody>
+            {% for account in accounts %}<tr><td>{{ account.name }}</td><td>{{ account.scope }}</td><td>{{ account.status }}</td>{% if canManageDatabaseUsers %}<td>
+                <form method="post" action="/studio/users/accounts/password" class="inline"><input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}"><input type="hidden" name="username" value="{{ account.name }}"><input type="hidden" name="host" value="{{ account.scope }}"><label>New password <input type="password" name="password" minlength="12" required autocomplete="new-password"></label><button class="btn btn-small" type="submit">Change password</button></form>
+                <form method="post" action="/studio/users/accounts/drop" class="inline" style="margin-top:6px"><input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}"><input type="hidden" name="username" value="{{ account.name }}"><input type="hidden" name="host" value="{{ account.scope }}"><label>Confirm <input name="confirmation" placeholder="DROP {{ account.name }}" required></label><button class="btn btn-small btn-danger" type="submit">Drop account</button></form>
+            </td>{% endif %}</tr>{% endfor %}
+        </tbody></table>
+        {% endif %}
+        {% if roles is not empty %}
+        <h3>Role membership</h3>
+        <table class="grid"><thead><tr><th>Role</th><th>Member</th></tr></thead><tbody>
+            {% for membership in roles %}<tr><td>{{ membership.role }}</td><td>{{ membership.member }}</td></tr>{% endfor %}
+        </tbody></table>
+        {% endif %}
+        {% if grants is not empty %}
+        <h3>Database and table privileges</h3>
+        <table class="grid"><thead><tr><th>Grantee</th><th>Database / schema</th><th>Table</th><th>Privilege</th></tr></thead><tbody>
+            {% for grant in grants %}<tr><td>{{ grant.grantee }}</td><td>{{ grant.database_name }}</td><td>{{ grant.table_name }}</td><td>{{ grant.privilege }}</td></tr>{% endfor %}
+        </tbody></table>
+        {% endif %}
+        {% if canManageDatabaseUsers %}
+        <details class="panel" style="margin-top:14px"><summary>Create database account</summary>
+            <form method="post" action="/studio/users/accounts" class="stack" style="margin-top:12px"><input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <label>Username <input name="username" required pattern="[A-Za-z_][A-Za-z0-9_.-]{0,62}"></label>
+                <label>Password <input type="password" name="password" minlength="12" required autocomplete="new-password"></label>
+                {% if profile.driver == 'mysql' %}<label>Host pattern <input name="host" value="%" required></label>{% endif %}
+                <button class="btn btn-primary" type="submit">Create account</button>
+            </form>
+        </details>
+        <details class="panel" style="margin-top:12px"><summary>Grant or revoke privileges</summary>
+            <form method="post" action="/studio/users/grants" class="stack" style="margin-top:12px"><input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <label>Account <input name="username" required></label>
+                {% if profile.driver == 'mysql' %}<label>Account host <input name="host" value="%" required></label>{% endif %}
+                <label>Database / schema target <input name="database" required></label>
+                {% if profile.driver == 'postgres' %}<label>Scope <select name="scope"><option value="database">Database privileges</option><option value="schema">Schema privileges</option><option value="table">Table privileges</option></select></label><label>Schema (table scope) <input name="schema" value="public"></label>{% endif %}
+                <label>Table name (leave empty for database scope; required for PostgreSQL table scope) <input name="object"></label>
+                <label>Privileges, comma separated <input name="privileges" placeholder="SELECT, INSERT" required></label>
+                <label>Action <select name="operation"><option value="grant">Grant</option><option value="revoke">Revoke</option></select></label>
+                <button class="btn btn-primary" type="submit">Apply privileges</button>
+            </form>
+        </details>
+        {% endif %}
+    {% endif %}
+</div>
+<div class="panel" style="margin-top:14px">
+    {% if canManageStudioAdmins %}<div class="toolbar"><a class="btn" href="/studio/admins">Manage Studio administrator accounts</a></div>{% endif %}
+    <h2>Studio administrator permissions</h2>
+    <p>The Studio administrator account is independent of database accounts and application users. Available Studio permissions:</p>
+    <table class="grid"><thead><tr><th>Permission</th><th>Description</th><th>Current admin</th></tr></thead><tbody>
+        {% for item in studioPermissions %}<tr><td><code>{{ item.name }}</code></td><td>{{ item.description }}</td><td>{% if item.enabled %}Allowed{% else %}Denied{% endif %}</td></tr>{% endfor %}
+    </tbody></table>
+    <p class="field-hint">Set <code>STUDIO_PERMISSIONS</code> in the project environment to a comma-separated list of permissions. Leave it empty to grant the Studio administrator all listed permissions. This setting is separate from database server accounts.</p>
+</div>
+{% endblock %}

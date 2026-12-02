@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Zara\Database\Schema\Grammar\Mysql;
 
 use Zara\Database\Schema\Blueprint;
+use Zara\Database\Schema\Exception\UnsupportedSchemaOperationException;
 use Zara\Database\Schema\ForeignKeyDefinition;
 use Zara\Database\Schema\IndexDefinition;
 use Zara\Database\Schema\SchemaGrammarInterface;
@@ -27,6 +28,13 @@ final class MysqlGrammar implements SchemaGrammarInterface
             $blueprint->getColumns(),
         );
 
+        if ($blueprint->getPrimaryColumns() !== []) {
+            $parts[] = 'PRIMARY KEY (' . implode(', ', array_map(
+                $this->quote(...),
+                $blueprint->getPrimaryColumns(),
+            )) . ')';
+        }
+
         foreach ($blueprint->getIndexes() as $index) {
             $parts[] = $this->indexClause($index);
         }
@@ -42,6 +50,24 @@ final class MysqlGrammar implements SchemaGrammarInterface
             implode(",\n    ", $parts),
         );
 
+        $engine = $blueprint->getEngine();
+        if ($engine !== null) {
+            if (preg_match('/^[A-Za-z0-9_]+$/D', $engine) !== 1) {
+                throw new UnsupportedSchemaOperationException('Invalid MySQL table engine.');
+            }
+            $sql .= ' ENGINE=' . $engine;
+        }
+
+        $collation = $blueprint->getCollation();
+        if ($collation !== null) {
+            if (preg_match('/^[A-Za-z0-9_]+$/D', $collation) !== 1) {
+                throw new UnsupportedSchemaOperationException('Invalid MySQL table collation.');
+            }
+            $separator = strpos($collation, '_');
+            $charset = $separator === false ? $collation : substr($collation, 0, $separator);
+            $sql .= ' DEFAULT CHARACTER SET ' . $charset . ' COLLATE ' . $collation;
+        }
+
         return [$sql];
     }
 
@@ -52,6 +78,12 @@ final class MysqlGrammar implements SchemaGrammarInterface
 
         foreach ($blueprint->getColumns() as $column) {
             $statements[] = "ALTER TABLE {$table} ADD COLUMN " . $this->columnCompiler->compile($column);
+        }
+
+        foreach ($blueprint->getChangedColumns() as $change) {
+            $statements[] = "ALTER TABLE {$table} CHANGE COLUMN "
+                . $this->quote($change->original->name) . ' '
+                . $this->columnCompiler->compileAlter($change->column);
         }
 
         foreach ($blueprint->getDroppedColumns() as $columnName) {

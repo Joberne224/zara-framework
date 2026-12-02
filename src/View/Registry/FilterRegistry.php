@@ -39,7 +39,17 @@ final class FilterRegistry
             'nl2br'     => fn($value) => new RawHtml(nl2br(htmlspecialchars(
                 (string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'
             ))),
-            'date'      => fn($value, $format = 'Y-m-d') => date($format, strtotime((string) $value)),
+            'date'      => function ($value, $format = 'Y-m-d') {
+                // Handle both Unix timestamps (int) and date strings
+                if (is_int($value) || (is_numeric($value) && $value !== '' && $value !== false)) {
+                    return date($format, (int) $value);
+                }
+                if (is_bool($value) || $value === null || $value === '') {
+                    return date($format); // Use current time if invalid
+                }
+                return date($format, strtotime((string) $value));
+            },
+            'round'     => fn($value, $precision = 0) => round((float) $value, (int) $precision),
         ];
     }
 

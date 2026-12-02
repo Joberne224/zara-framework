@@ -1,5 +1,4 @@
 <?php
-//File: zara-framework/src/Database/Schema/ColumnDefinition.php
 declare(strict_types=1);
 
 namespace Zara\Database\Schema;
@@ -19,6 +18,7 @@ final class ColumnDefinition
     private bool $unique = false;
     private bool $unsigned = false;
     private bool $autoIncrement = false;
+    private bool $primary = false;
 
     public function __construct(
         public readonly string $name,
@@ -26,12 +26,45 @@ final class ColumnDefinition
         public readonly ?int $length = null,
         public readonly ?int $precision = null,
         public readonly ?int $scale = null,
+        public readonly array $allowedValues = [],
     ) {
-        if ($type === ColumnType::String && ($length === null || $length < 1)) {
-            throw new \InvalidArgumentException('String column length must be positive.');
+        if (in_array($type, [ColumnType::String, ColumnType::Binary], true)
+            && ($length === null || $length < 1)) {
+            throw new \InvalidArgumentException('String and binary column lengths must be positive.');
         }
         if ($type === ColumnType::Decimal && ($precision === null || $precision < 1 || $scale === null || $scale < 0 || $scale > $precision)) {
             throw new \InvalidArgumentException('Decimal precision must be positive and scale must be between zero and precision.');
+        }
+        if (in_array($type, [ColumnType::Enum, ColumnType::Set], true)) {
+            self::validateAllowedValues($allowedValues, $type === ColumnType::Set);
+        } elseif ($allowedValues !== []) {
+            throw new \InvalidArgumentException('Allowed values can only be supplied for enum and set columns.');
+        }
+    }
+
+    /**
+     * @param list<string> $values
+     */
+    public static function validateAllowedValues(array $values, bool $multipleChoice = false): void
+    {
+        if ($values === [] || !array_is_list($values) || count($values) > 64) {
+            throw new \InvalidArgumentException('Enum and set columns require between 1 and 64 allowed values.');
+        }
+
+        foreach ($values as $value) {
+            if (!is_string($value) || $value === '' || strlen($value) > 255
+                || str_contains($value, '\\')
+                || ($multipleChoice && str_contains($value, ','))
+                || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
+                throw new \InvalidArgumentException(
+                    'Allowed values must be non-empty strings up to 255 bytes without backslashes or control characters.'
+                        . ($multipleChoice ? ' Set values cannot contain commas.' : '')
+                );
+            }
+        }
+
+        if (count(array_unique($values)) !== count($values)) {
+            throw new \InvalidArgumentException('Allowed values must be unique.');
         }
     }
 
@@ -76,6 +109,13 @@ final class ColumnDefinition
         return $this;
     }
 
+    public function primary(bool $primary = true): static
+    {
+        $this->primary = $primary;
+
+        return $this;
+    }
+
     public function isNullable(): bool
     {
         return $this->nullable;
@@ -104,5 +144,10 @@ final class ColumnDefinition
     public function isAutoIncrement(): bool
     {
         return $this->autoIncrement;
+    }
+
+    public function isPrimary(): bool
+    {
+        return $this->primary;
     }
 }

@@ -6,13 +6,13 @@ namespace Zara\Core\Files;
 use Zara\Core\Files\Interfaces\FileInterface;
 
 class File implements FileInterface
-{   
+{
     private readonly string $name;
     private readonly string $type;
-    private readonly string $tmpName; // Fix: Changé en readonly  
+    private readonly string $tmpName; // Fix: Changé en readonly
     private readonly int $error;
     private readonly int $size;
-    
+
     public function __construct(
         string $name,
         string $type,
@@ -20,7 +20,7 @@ class File implements FileInterface
         int $error,
         int $size
     )
-    {  
+    {
         if (empty($name) || preg_match('/[\/\\\\]/', $name)) {
             throw new \InvalidArgumentException('File name is invalid or contains forbidden characters.');
         }
@@ -30,12 +30,12 @@ class File implements FileInterface
         $this->tmpName = $tmpName;
         $this->error = $error;
         $this->size = $size;
-    }   
+    }
 
     public function getName(): string
     {
         return $this->name;
-    }   
+    }
 
     public function getType(): string
     {
@@ -63,7 +63,7 @@ class File implements FileInterface
             $name,
             $this->type,
             $this->tmpName,
-            $this->error, 
+            $this->error,
             $this->size
         );
     }

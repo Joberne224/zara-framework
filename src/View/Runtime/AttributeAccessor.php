@@ -54,7 +54,7 @@ final class AttributeAccessor
         string $attribute,
         ?MethodCallGuardInterface $guard = null
     ): mixed
-    {   
+    {
         if (is_array($subject)) {
             return self::getFromArray($subject, $attribute);
         }

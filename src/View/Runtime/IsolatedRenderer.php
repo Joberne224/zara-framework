@@ -34,6 +34,7 @@ final class IsolatedRenderer
         '__name',
         '__callback',
         '__zaraCallGuard',
+        '__zaraLoopState',
         '__cacheRoot',
         'realCachePath',
         'normalizedPath',

@@ -21,7 +21,7 @@ final class FunctionRegistry
         private AssetResolverInterface $assetResolver,
         ?RouterInterface $router = null,
         ?string $baseUrl = null,
-    ) { 
+    ) {
         if ($baseUrl === null) {
             $baseUrl = str_replace('/index.php', '', $_SERVER['SCRIPT_NAME'] ?? '');
             $baseUrl = rtrim($baseUrl, '/');

@@ -2,9 +2,9 @@
 
 namespace Zara\Core\Http\Interfaces;
 
-use Zara\Core\Routing\RouteMatch;
+use Zara\Core\Routing\Interfaces\RouteMatchInterface;
 
 interface ResponseBuilderInterface
 {
-    public function handle(RouteMatch $routeMatch, array $params): ResponseInterface;
+    public function handle(RouteMatchInterface $routeMatch, array $params): ResponseInterface;
 }

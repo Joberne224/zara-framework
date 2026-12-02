@@ -1,5 +1,4 @@
 <?php
-// Zara/Database/Schema/SchemaGrammarFactory.php
 declare(strict_types=1);
 
 namespace Zara\Database\Schema;

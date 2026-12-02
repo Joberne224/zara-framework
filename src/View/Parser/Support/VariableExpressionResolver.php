@@ -9,7 +9,7 @@ use RuntimeException;
 
 final class VariableExpressionResolver
 {
-    private const RESERVED_WORDS = ['and', 'or', 'true', 'false', 'null'];
+    private const RESERVED_WORDS = ['and', 'or', 'not', 'true', 'false', 'null'];
 
     private const MAGIC_CONSTANTS = [
         '__LINE__', '__FILE__', '__DIR__', '__FUNCTION__',
@@ -94,6 +94,11 @@ final class VariableExpressionResolver
                 }
 
                 if (in_array(strtolower($identifier), self::RESERVED_WORDS, true)) {
+                    // Handle 'not' operator specially - convert to PHP's '!' operator
+                    if (strtolower($identifier) === 'not') {
+                        $output .= '!';
+                        continue;
+                    }
                     [$reservedOutput, $i] = $this->tryConsumeTestSuffix($expression, $i, $identifier, $identifier);
                     $output .= $reservedOutput;
                     continue;

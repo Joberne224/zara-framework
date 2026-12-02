@@ -1,0 +1,15 @@
+<aside class="left-rail">
+    <section class="card connection-card"><div class="card-heading"><div><h2>Active connection</h2><p>Non-sensitive metadata</p></div><span class="db-icon">DB</span></div>
+        <dl class="connection-list"><div><dt>Host</dt><dd>{{ overview.connection.host }}</dd></div><div><dt>Port</dt><dd>{{ overview.connection.port }}</dd></div><div><dt>Charset</dt><dd>{{ overview.connection.charset }}</dd></div><div><dt>Active database</dt><dd>{{ overview.activeDatabase }}</dd></div></dl>
+    </section>
+    <section class="card catalog-card"><div class="card-heading"><div><h2>Catalog</h2><p>Databases visible to this account</p></div><span class="count-chip">{{ overview.databaseCount }}</span></div>
+        <nav class="database-list" aria-label="Databases">
+            {% for database in databaseLinks %}
+            <a class="database-item{% if database.selected %} selected{% endif %}" href="{{ database.url }}"><span class="database-icon">▦</span><span class="database-name">{{ database.name }}</span>{% if database.active %}<span class="active-tag">app</span>{% endif %}</a>
+            {% endfor %}
+        </nav>
+    </section>
+    <section class="card create-card"><div class="card-heading"><div><h2>New database</h2><p>Created with utf8mb4</p></div><span class="add-icon">+</span></div>
+        <form method="post" action="{{ urls.createDatabase }}" class="stack-form"><input type="hidden" name="{{ csrfField }}" value="{{ csrfToken }}"><label for="new-database">Database name</label><input id="new-database" name="name" type="text" maxlength="64" pattern="[A-Za-z_][A-Za-z0-9_]{0,63}" placeholder="e.g. analytics" required><button class="button primary" type="submit">Create database <span>→</span></button></form>
+    </section>
+</aside>

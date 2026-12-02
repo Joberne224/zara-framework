@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Zara\Container\Compiler;
 
 use Zara\Container\ServiceRegistry;
-use Zara\Container\ParameterBag;
 use Zara\Container\ReflectionCache;
 use Zara\Container\Exceptions\ContainerException;
 
@@ -15,7 +14,6 @@ final class ServiceCodeGenerator
 
     public function __construct(
         private ServiceRegistry $registry,
-        private ParameterBag $parameters,
         private ReflectionCache $refCache,
     ) {}
 

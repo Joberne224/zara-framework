@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Zara\Core\Routing\Loader;
@@ -59,11 +58,11 @@ final class AttributeRouteLoader
         }
 
         $reflectionClass = new ReflectionClass($className);
-        
+
         $classRoute = $this->getClassRouteAttribute($reflectionClass);
-        $classPrefix = $classRoute?->path ?? '';
-        $classMiddlewares = $classRoute?->middlewares ?? [];
-        $classNamePrefix = $classRoute?->name ?? '';
+        $classPrefix = $classRoute !== null ? $classRoute->path : '';
+        $classMiddlewares = $classRoute !== null ? $classRoute->middlewares : [];
+        $classNamePrefix = $classRoute !== null ? (string) $classRoute->name : '';
 
         foreach ($reflectionClass->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
             $routeAttributes = $method->getAttributes(Route::class, \ReflectionAttribute::IS_INSTANCEOF);

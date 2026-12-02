@@ -1,0 +1,52 @@
+{% extends 'layouts/studio' %}
+{% block title %}{% if configured %}Sign in · Studio{% else %}Create Studio account{% endif %}{% endblock %}
+{% block nav %}{% endblock %}
+{% block body %}
+    <section class="login-page" aria-label="Studio authentication">
+        {% if configured == false %}
+        <div class="login-intro">
+            <h1>Create your Studio account</h1>
+            <p>This one-time setup stores your username and a password hash in <code>storage/credentials.php</code>.</p>
+        </div>
+        {% endif %}
+        <form class="stack panel login" method="post" action="{{ action }}">
+            <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+            <label class="login-row">
+                <span class="field-name">Username</span>
+                <input id="studio-user" type="text" name="username" autocomplete="username" required>
+            </label>
+            <label class="login-row">
+                <span class="field-name">Password</span>
+                {% if configured %}
+                <input id="studio-pass" type="password" name="password" autocomplete="current-password" required>
+                {% else %}
+                <input id="studio-pass" type="password" name="password" autocomplete="new-password" minlength="12" required>
+                {% endif %}
+            </label>
+            {% if configured == false %}
+            <label class="login-row">
+                <span class="field-name">Confirm password</span>
+                <input id="studio-pass-confirm" type="password" name="password_confirmation" autocomplete="new-password" minlength="12" required>
+            </label>
+            {% endif %}
+            <div>
+                <button class="btn btn-primary" type="submit">{% if configured %}Sign in to Studio{% else %}Create account{% endif %}</button>
+            </div>
+        </form>
+    </section>
+    <details class="login-help">
+        <summary aria-label="Show Studio sign-in information" title="Studio sign-in information">!</summary>
+        <div class="login-help-bubble">
+            <p>
+                Studio is the framework's database inspector and is available only in development.
+                {% if configured %}
+                It does not use an application account: enter the Studio username and the original
+                password, not the stored hash.
+                {% else %}
+                Create the first Studio account here. Zara hashes the password and saves the credentials
+                in the project storage directory.
+                {% endif %}
+            </p>
+        </div>
+    </details>
+{% endblock %}

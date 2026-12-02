@@ -11,6 +11,16 @@ final class ColumnCompiler
 {
     public function compile(ColumnDefinition $column): string
     {
+        return $this->compileDefinition($column, true);
+    }
+
+    public function compileAlter(ColumnDefinition $column): string
+    {
+        return $this->compileDefinition($column, false);
+    }
+
+    private function compileDefinition(ColumnDefinition $column, bool $includeConstraints): string
+    {
         $sql = $this->quote($column->name) . ' ' . $this->type($column);
 
         if ($column->isUnsigned() && in_array($column->type, [ColumnType::Integer, ColumnType::BigInteger], true)) {
@@ -26,14 +36,18 @@ final class ColumnCompiler
                     $column->name
                 ));
             }
-            $sql .= ' AUTO_INCREMENT PRIMARY KEY';
+            $sql .= ' AUTO_INCREMENT';
+        }
+
+        if ($includeConstraints && ($column->isPrimary() || $column->isAutoIncrement())) {
+            $sql .= ' PRIMARY KEY';
         }
 
         if ($column->hasDefault()) {
             $sql .= ' DEFAULT ' . $this->formatDefault($column->getDefault());
         }
 
-        if ($column->isUnique() && !$column->isAutoIncrement()) {
+        if ($includeConstraints && $column->isUnique() && !$column->isAutoIncrement()) {
             $sql .= ' UNIQUE';
         }
 
@@ -53,12 +67,27 @@ final class ColumnCompiler
             ColumnType::DateTime => 'DATETIME',
             ColumnType::Date => 'DATE',
             ColumnType::Json => 'JSON',
+            ColumnType::Enum => 'ENUM(' . $this->formatAllowedValues($column->allowedValues) . ')',
+            ColumnType::Set => 'SET(' . $this->formatAllowedValues($column->allowedValues) . ')',
+            ColumnType::Binary => "VARBINARY({$column->length})",
+            ColumnType::Blob => 'BLOB',
+            ColumnType::Geometry => 'GEOMETRY',
+            ColumnType::Geography => throw new \LogicException('MySQL does not support the PostGIS geography type.'),
         };
     }
 
     private function formatDefault(mixed $value): string
     {
         return \Zara\Database\Schema\SchemaDefaultValue::format($value);
+    }
+
+    /** @param list<string> $values */
+    private function formatAllowedValues(array $values): string
+    {
+        return implode(', ', array_map(
+            static fn(string $value): string => \Zara\Database\Schema\SchemaDefaultValue::format($value),
+            $values,
+        ));
     }
 
     private function quote(string $identifier): string
