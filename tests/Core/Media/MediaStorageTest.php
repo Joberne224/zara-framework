@@ -87,7 +87,7 @@ final class MediaTestAuthorization implements AuthorizationInterface
 
     public function isGranted(IdentityInterface $identity, string $permission, ?object $subject = null): bool
     {
-        return $this->allowed;
+        return $this->allowed && $permission === 'media.read';
     }
 
     public function hasAnyRole(IdentityInterface $identity, array $roles): bool
@@ -110,6 +110,7 @@ mkdir($publicRoot, 0700, true);
 mkdir($privateRoot, 0700, true);
 $uploadPath = null;
 $storedPath = null;
+$thumbnailPath = null;
 $database = null;
 
 try {
@@ -129,10 +130,15 @@ try {
     $container->set(RouterInterface::class, $router);
     MediaModule::register($container, $config);
     expectMediaTest($router->hasRoute('media.show'), 'The protected media route was not registered.');
-    expectMediaTest(
-        in_array(AuthMiddleware::class, $router->getRoutes()[0]['middlewares'], true),
-        'The media route is missing authentication middleware.',
-    );
+    expectMediaTest($router->hasRoute('media.thumbnail'), 'The media thumbnail route was not registered.');
+    foreach ($router->getRoutes() as $route) {
+        if (str_starts_with((string) $route['handler'], MediaAccessController::class . '::')) {
+            expectMediaTest(
+                in_array(AuthMiddleware::class, $route['middlewares'], true),
+                'A media route is missing authentication middleware.',
+            );
+        }
+    }
 
     try {
         $config->assertPrivate(new LocalDisk(new PathResolver($publicRoot)));
@@ -280,8 +286,87 @@ try {
         $deniedController->show((string) $asset->id)->getStatusCode() === 404,
         'An unauthorized identity was able to read media.',
     );
+
+    if (!extension_loaded('gd')) {
+        echo "Skipping media thumbnail route tests: ext-gd is unavailable.\n";
+    } else {
+        $thumbnailImage = imagecreatetruecolor(1, 1);
+        if ($thumbnailImage === false) {
+            throw new RuntimeException('Unable to allocate the media thumbnail fixture.');
+        }
+        ob_start();
+        $encoded = imagejpeg($thumbnailImage);
+        $thumbnailContents = ob_get_clean();
+        imagedestroy($thumbnailImage);
+        if (!$encoded || $thumbnailContents === false) {
+            throw new RuntimeException('Unable to encode the media thumbnail fixture.');
+        }
+
+        $thumbnailPath = 'media/test-thumbnail.jpg';
+        $disk->write($thumbnailPath, $thumbnailContents);
+        $thumbnailAsset = $repository->save(new MediaAsset(
+            ownerId: '42',
+            path: $asset->path,
+            originalName: $asset->originalName,
+            mimeType: $asset->mimeType,
+            size: $asset->size,
+            sha256: $asset->sha256,
+            thumbnailPath: $thumbnailPath,
+            createdAt: date('Y-m-d H:i:s'),
+        ));
+        if (!$thumbnailAsset instanceof MediaAsset || $thumbnailAsset->id === null) {
+            throw new RuntimeException('The thumbnail media record was not persisted.');
+        }
+
+        $thumbnailResponse = $authorizedController->thumbnail((string) $thumbnailAsset->id);
+        expectMediaTest($thumbnailResponse->getStatusCode() === 200, 'The owner could not read the media thumbnail.');
+        expectMediaTest($thumbnailResponse->getHeader('Content-Type') === 'image/jpeg', 'Thumbnail MIME type is incorrect.');
+        expectMediaTest(
+            $thumbnailResponse->getHeader('Content-Disposition') === 'inline',
+            'The thumbnail was not served inline.',
+        );
+        expectMediaTest(
+            $thumbnailResponse->getHeader('X-Content-Type-Options') === 'nosniff',
+            'Thumbnail response is missing nosniff.',
+        );
+
+        $otherOwnerController = new MediaAccessController(
+            new MediaTestAuthentication(new GenericIdentity(99)),
+            new MediaTestAuthorization(true),
+            $repository,
+            $disk,
+        );
+        expectMediaTest(
+            $otherOwnerController->thumbnail((string) $thumbnailAsset->id)->getStatusCode() === 404,
+            'Another owner was able to read the media thumbnail.',
+        );
+        expectMediaTest(
+            $authorizedController->thumbnail((string) $asset->id)->getStatusCode() === 404,
+            'A media asset without a thumbnail did not return 404.',
+        );
+        $missingThumbnailAsset = $repository->save(new MediaAsset(
+            ownerId: '42',
+            path: $asset->path,
+            originalName: $asset->originalName,
+            mimeType: $asset->mimeType,
+            size: $asset->size,
+            sha256: $asset->sha256,
+            thumbnailPath: 'media/missing-thumbnail.jpg',
+            createdAt: date('Y-m-d H:i:s'),
+        ));
+        if (!$missingThumbnailAsset instanceof MediaAsset || $missingThumbnailAsset->id === null) {
+            throw new RuntimeException('The missing-thumbnail fixture was not persisted.');
+        }
+        expectMediaTest(
+            $authorizedController->thumbnail((string) $missingThumbnailAsset->id)->getStatusCode() === 404,
+            'A media record with a missing thumbnail file did not return 404.',
+        );
+    }
     }
 } finally {
+    if ($thumbnailPath !== null && isset($disk) && $disk->exists($thumbnailPath)) {
+        $disk->delete($thumbnailPath);
+    }
     if ($storedPath !== null && isset($disk) && $disk->exists($storedPath)) {
         $disk->delete($storedPath);
     }
