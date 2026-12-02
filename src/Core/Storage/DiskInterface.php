@@ -7,6 +7,8 @@ interface DiskInterface
 {
     public function read(string $path): string;
     public function write(string $path, string $contents): void;
+    /** @param resource $stream */
+    public function writeStream(string $path, $stream): void;
     public function delete(string $path): void;
     public function exists(string $path): bool;
     public function size(string $path): int;

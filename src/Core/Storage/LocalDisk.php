@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Zara\Core\Storage;
 
+use InvalidArgumentException;
 use Zara\Core\Storage\Exceptions\FileNotFoundException;
 use Zara\Core\Storage\Exceptions\UnwritableException;
 
@@ -41,6 +42,76 @@ final class LocalDisk implements DiskInterface
         if (!rename($tmp, $real)) {
             @unlink($tmp);
             throw new UnwritableException($path);
+        }
+    }
+
+    /**
+     * @param resource $stream
+     */
+    public function writeStream(string $path, $stream): void
+    {
+        if (!is_resource($stream) || get_resource_type($stream) !== 'stream') {
+            throw new InvalidArgumentException('A valid stream resource is required.');
+        }
+
+        $real = $this->resolver->resolve($path);
+        $dir = dirname($real);
+
+        if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
+            throw new UnwritableException($path);
+        }
+
+        $tmp = $dir . DIRECTORY_SEPARATOR . '.' . bin2hex(random_bytes(8)) . '.tmp';
+        $output = @fopen($tmp, 'xb');
+        if ($output === false) {
+            throw new UnwritableException($path);
+        }
+
+        $renamed = false;
+        try {
+            while (!feof($stream)) {
+                $chunk = @fread($stream, 8192);
+                if ($chunk === false) {
+                    throw new UnwritableException($path);
+                }
+                if ($chunk === '') {
+                    if (feof($stream)) {
+                        break;
+                    }
+                    throw new UnwritableException($path);
+                }
+
+                $length = strlen($chunk);
+                $offset = 0;
+                while ($offset < $length) {
+                    $written = @fwrite($output, substr($chunk, $offset));
+                    if ($written === false || $written === 0) {
+                        throw new UnwritableException($path);
+                    }
+                    $offset += $written;
+                }
+            }
+
+            if (!@fflush($output) || !@chmod($tmp, 0644)) {
+                throw new UnwritableException($path);
+            }
+            $closed = @fclose($output);
+            $output = null;
+            if (!$closed) {
+                throw new UnwritableException($path);
+            }
+
+            if (!@rename($tmp, $real)) {
+                throw new UnwritableException($path);
+            }
+            $renamed = true;
+        } finally {
+            if (is_resource($output)) {
+                fclose($output);
+            }
+            if (!$renamed && is_file($tmp)) {
+                @unlink($tmp);
+            }
         }
     }
 

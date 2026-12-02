@@ -121,38 +121,60 @@ class FileManager implements FileManagerInterface
 
         $relativePath = rtrim($destination, '/') . '/' . $basename . '.' . $ext;
 
-        try {
-            $contents = file_get_contents($file->getTmpName());
-        } catch (Throwable $exception) {
-            throw new FileStorageException($exception);
-        }
-        if ($contents === false) {
-            throw new FileStorageException(new RuntimeException('Failed to read the uploaded file.'));
+        $stream = @fopen($file->getTmpName(), 'rb');
+        if ($stream === false) {
+            throw new FileStorageException(new RuntimeException('Failed to open the uploaded file.'));
         }
 
-        $mimeType = $this->detectRealMimeType($file->getTmpName());
-        $expectedMimes = $this->mimeTypes[$ext] ?? [];
-        if ($mimeType === null || !in_array($mimeType, $expectedMimes, true)) {
-            throw new FileValidationException(new FileValidationResult(
-                false,
-                ['File content no longer matches its extension.'],
-            ));
-        }
-
+        $hashContext = hash_init('sha256');
+        $size = 0;
         try {
-            // PathResolver (via disk) neutralizes residual traversal in the
-            // relative path, and LocalDisk writes atomically.
-            $this->disk->write($relativePath, $contents);
+            while (!feof($stream)) {
+                $chunk = @fread($stream, 8192);
+                if ($chunk === false) {
+                    throw new RuntimeException('Failed to read the uploaded file.');
+                }
+                if ($chunk === '') {
+                    if (feof($stream)) {
+                        break;
+                    }
+                    throw new RuntimeException('Reading the uploaded file made no progress.');
+                }
+                if (!hash_update($hashContext, $chunk)) {
+                    throw new RuntimeException('Failed to hash the uploaded file.');
+                }
+                $size += strlen($chunk);
+            }
+
+            $mimeType = $this->detectRealMimeType($file->getTmpName());
+            $expectedMimes = $this->mimeTypes[$ext] ?? [];
+            if ($mimeType === null || !in_array($mimeType, $expectedMimes, true)) {
+                throw new FileValidationException(new FileValidationResult(
+                    false,
+                    ['File content no longer matches its extension.'],
+                ));
+            }
+
+            if (!rewind($stream)) {
+                throw new RuntimeException('Failed to rewind the uploaded file.');
+            }
+
+            $this->disk->writeStream($relativePath, $stream);
         } catch (Throwable $exception) {
+            if ($exception instanceof FileValidationException) {
+                throw $exception;
+            }
             throw new FileStorageException($exception);
+        } finally {
+            fclose($stream);
         }
 
         return new StoredFile(
             path: $relativePath,
-            size: strlen($contents),
+            size: $size,
             mimeType: $mimeType,
             originalName: $file->getName(),
-            hash: hash('sha256', $contents),
+            hash: hash_final($hashContext),
         );
     }
 
