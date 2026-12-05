@@ -118,10 +118,10 @@
     .sql-editor-heading {
         margin-bottom: 8px;
     }
-    .sql-editor-tools {
+    .sql-editor-actions {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 8px;
         flex-wrap: wrap;
         min-width: 0;
     }
@@ -687,8 +687,7 @@
                 <input type="hidden" name="confirmation" value="">
                 <div class="sql-editor-heading">
                     <label for="studio-sql">SQL statement</label>
-                    <div class="sql-editor-tools">
-                        <label class="sql-history-picker" for="query-history">History
+                    <label class="sql-history-picker" for="query-history">History
                         <select id="query-history" aria-label="Restore a previous query into the editor">
                             <option value="">{% if queryHistory is empty %}No previous queries yet{% else %}Restore a previous query…{% endif %}</option>
                             {% for entry in queryHistory %}
@@ -696,16 +695,17 @@
                             {% endfor %}
                         </select>
                     </label>
-                        <button class="btn btn-small" type="button" id="clear-sql-editor" title="Clear the SQL editor without touching the query history or the results">Delete</button>
-                    </div>
                 </div>
                 <div class="sql-highlight-editor is-sql" data-sql-highlight="always" {% if hasConnection %}data-sql-dialect="{{ activeConnection.driver }}"{% endif %}><pre id="sql-highlight" aria-hidden="true"></pre><textarea id="studio-sql" name="sql" rows="14" maxlength="{{ maxQueryBytes }}" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="SELECT * FROM your_table LIMIT 100;" required>{{ sqlText|escape }}</textarea></div>
                 <div class="query-editor-footer">
+                    <div class="sql-editor-actions">
+                        <button class="btn btn-small" type="button" id="clear-sql-editor" title="Clear the SQL editor without touching the query history or the results">Clear</button>
                     {% if hasConnection %}
                         <button class="btn btn-primary" type="submit">Run query <span aria-hidden="true">▶</span></button>
                     {% else %}
                         <button class="btn btn-primary" type="submit" disabled>Run query <span aria-hidden="true">▶</span></button>
                     {% endif %}
+                    </div>
                 </div>
             </form>
         </div>
@@ -1054,7 +1054,7 @@
                 });
             }
 
-            // ---- Delete: clear the SQL editor (reversible, no confirmation) ----
+            // ---- Clear: empty the SQL editor (reversible, no confirmation) ----
             // Plain textarea editor: setting .value is the official API. The
             // input event keeps the highlight overlay and the live analyzer
             // in sync; history and results are left untouched.
