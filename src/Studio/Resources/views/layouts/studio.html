@@ -126,7 +126,11 @@
         .studio-confirm-dialog.is-danger .studio-confirm-icon{background:color-mix(in srgb,var(--danger) 18%,var(--panel));color:var(--danger)}
         .studio-confirm-content p{margin:0;color:var(--muted);white-space:pre-line}
         .studio-confirm-details{margin:12px 0 0;padding:10px;border:1px solid var(--line);border-radius:7px;background:var(--panel-2);font:12px/1.5 var(--mono);color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
-        .studio-confirm-acknowledge,.studio-confirm-target{display:grid;gap:6px;margin:14px 0 0;color:var(--ink);font-size:14px}
+        /* :not([hidden]) keeps the display:grid rule from overriding the
+           hidden attribute (author display beats the UA [hidden] rule),
+           which left an empty checkbox and input visible in every dialog
+           that uses neither option. */
+        .studio-confirm-acknowledge:not([hidden]),.studio-confirm-target:not([hidden]){display:grid;gap:6px;margin:14px 0 0;color:var(--ink);font-size:14px}
         .studio-confirm-acknowledge{grid-template-columns:auto 1fr;align-items:start}
         .studio-confirm-acknowledge input{margin-top:2px}
         .studio-confirm-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:24px}
