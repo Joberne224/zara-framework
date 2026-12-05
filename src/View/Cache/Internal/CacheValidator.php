@@ -12,19 +12,21 @@ use Zara\View\Compiler\TemplateCompiler;
  */
 final class CacheValidator
 {
-    public function isValid(string $templatePath, string $cacheFile): bool
+    /**
+     * @param string $expectedHash Fingerprint of the source the cache must
+     *                             match. The engine computes it over the whole
+     *                             template inheritance chain (page + every
+     *                             {% extends %} ancestor), so a layout-only
+     *                             edit invalidates the pages that inline it.
+     */
+    public function isValid(string $expectedHash, string $cacheFile): bool
     {
-        if (!file_exists($templatePath)) {
-            throw new RuntimeException("Template file does not exist: {$templatePath}");
-        }
-
         if (!file_exists($cacheFile)) {
             return false;
         }
 
-        $sourceHash = hash_file('sha256', $templatePath);
         $header = file_get_contents($cacheFile, false, null, 0, 128);
-        if ($sourceHash === false || $header === false) {
+        if ($header === false) {
             throw new RuntimeException("Unable to verify template cache: {$cacheFile}");
         }
 
@@ -33,7 +35,7 @@ final class CacheValidator
             return false;
         }
 
-        return hash_equals($sourceHash, $matches[1])
+        return hash_equals($expectedHash, $matches[1])
             && hash_equals(TemplateCompiler::CACHE_VERSION, $matches[2]);
     }
 }

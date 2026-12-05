@@ -675,8 +675,9 @@
             {% else %}<p class="field-hint">Connect a database to build a query from its tables.</p>{% endif %}
             </section>
 
-            <form method="post" action="{{ queryRunUrl }}" class="query-editor query-sql-statement">
+            <form method="post" action="{{ queryRunUrl }}" class="query-editor query-sql-statement" id="query-sql-form">
                 <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
+                <input type="hidden" name="confirmation" value="">
                 <div class="sql-editor-heading">
                     <label for="studio-sql">SQL statement</label>
                     <label class="sql-history-picker" for="query-history">History
@@ -867,6 +868,85 @@
             'use strict';
 
             const editor = document.getElementById('studio-sql');
+
+            // ---- Destructive-SQL confirmation gate ----
+            // UX layer only: the server re-analyses every statement with
+            // DestructiveQueryDetector and rejects unconfirmed destructive
+            // runs, so this can never authorise anything by itself.
+            const BLOCKING_KEYWORDS = new Set(['DROP', 'TRUNCATE', 'DELETE', 'UPDATE', 'ALTER']);
+
+            function stripCommentsAndStrings(sql) {
+                let out = '';
+                let i = 0;
+                while (i < sql.length) {
+                    const two = sql.slice(i, i + 2);
+                    if (two === '--' || two === '/*' || sql[i] === '#') {
+                        const end = two === '/*' ? sql.indexOf('*/', i + 2) : sql.indexOf('\n', i);
+                        i = end === -1 ? sql.length : (two === '/*' ? end + 2 : end);
+                        out += ' ';
+                        continue;
+                    }
+                    const quote = sql[i];
+                    if (quote === "'" || quote === '"' || quote === '`') {
+                        i += 1;
+                        while (i < sql.length) {
+                            if (sql[i] === '\\' && quote !== '`') { i += 2; continue; }
+                            if (sql[i] === quote) {
+                                if (sql[i + 1] === quote) { i += 2; continue; }
+                                i += 1;
+                                break;
+                            }
+                            i += 1;
+                        }
+                        out += "''";
+                        continue;
+                    }
+                    out += sql[i];
+                    i += 1;
+                }
+                return out;
+            }
+
+            function leadingKeywords(sql) {
+                return stripCommentsAndStrings(sql)
+                    .split(';')
+                    .map(statement => {
+                        const match = statement.trim().match(/^[A-Za-z_][A-Za-z0-9_]*/);
+                        return match ? match[0].toUpperCase() : null;
+                    })
+                    .filter(keyword => keyword !== null);
+            }
+
+            const queryForm = document.getElementById('query-sql-form');
+            if (queryForm) {
+                // studio-confirm.js is loaded with `defer`, so it is not yet
+                // defined when this inline script runs: check the API at submit
+                // time, not at bind time.
+                queryForm.addEventListener('submit', (event) => {
+                    if (!window.StudioConfirm) return;
+                    if (!editor || !editor.value.trim()) return;
+                    const keywords = [...new Set(leadingKeywords(editor.value).filter(k => BLOCKING_KEYWORDS.has(k)))];
+                    if (keywords.length === 0) return;
+                    const expected = keywords.length === 1 ? keywords[0] : 'CONFIRM';
+                    const names = keywords.length === 1 ? keywords[0] : keywords.join(' + ');
+                    event.preventDefault();
+                    window.StudioConfirm.confirm({
+                        title: 'Run destructive SQL?',
+                        message: 'This statement was flagged as destructive: ' + names
+                            + '. Review it carefully — the server will require typed confirmation either way.',
+                        level: 'danger',
+                        details: editor.value.length <= 2000 ? editor.value.trim() : editor.value.trim().slice(0, 2000) + ' …',
+                        target: expected,
+                        targetHint: 'Type "' + expected + '" exactly to confirm.',
+                        confirmLabel: 'Run query',
+                        loadingLabel: 'Running…',
+                    }).then(confirmed => {
+                        if (!confirmed) return;
+                        queryForm.querySelector('input[name="confirmation"]').value = expected;
+                        queryForm.requestSubmit();
+                    });
+                });
+            }
 
             // ---- History: clicking an entry restores its SQL into the editor without executing ----
             function loadHistoryEntry(item) {

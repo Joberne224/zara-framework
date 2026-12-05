@@ -94,7 +94,18 @@ class TemplateEngine implements TemplateEngineInterface
                 );
             }
 
-            $mustCompile = $this->debug || !$this->cache->isValid($templatePath, $cachePath);
+            $source = file_get_contents($templatePath);
+            if ($source === false) {
+                throw new \RuntimeException("Unable to read template source: {$templatePath}");
+            }
+
+            // The fingerprint covers the whole inheritance chain, not just the
+            // page: BlockParser inlines every {% extends %} ancestor at
+            // compile time, so a layout-only edit must invalidate the pages
+            // that were compiled against the old layout markup.
+            $expectedHash = $this->sourceFingerprint($templatePath, $source);
+
+            $mustCompile = $this->debug || !$this->cache->isValid($expectedHash, $cachePath);
 
             try {
                 if ($mustCompile) {
@@ -104,12 +115,8 @@ class TemplateEngine implements TemplateEngineInterface
                         'debug'  => $this->debug
                     ]);
 
-                    $source = file_get_contents($templatePath);
-                    if ($source === false) {
-                        throw new \RuntimeException("Unable to read template source: {$templatePath}");
-                    }
                     $compiled = $this->compiler->compile($source);
-                    $sourceHash = hash('sha256', $source);
+                    $sourceHash = $expectedHash;
                     $compilerVersion = TemplateCompiler::CACHE_VERSION;
                     $compiled = "<?php /* ZARA_SOURCE_SHA256:{$sourceHash} ZARA_COMPILER_VERSION:{$compilerVersion} */ ?>" . $compiled;
                     $this->cache->manageSize();
@@ -190,6 +197,48 @@ class TemplateEngine implements TemplateEngineInterface
             $this->cache->clear();
             $this->logger->info("Cleared entire view cache");
         }
+    }
+
+    /**
+     * Fingerprint of a template's full inheritance chain: the page source
+     * plus the content of every ancestor reached through {% extends %},
+     * resolved with the same regex BlockParser uses when inlining them.
+     *
+     * For a template without {% extends %} this equals the page-source hash,
+     * keeping the cache semantics unchanged for flat templates. A missing
+     * ancestor stops the walk here: compilation will fail on it anyway and
+     * produce a fresh (empty-result) compile on the next attempt.
+     */
+    private function sourceFingerprint(string $templatePath, string $source): string
+    {
+        $context = hash_init('sha256');
+        hash_update($context, $source);
+
+        $seen = [$templatePath => true];
+        $content = $source;
+        $guard = 0;
+
+        while ($guard++ < 32 && preg_match('/\{%\s*extends\s+[\'"](.+?)[\'"]\s*%\}/', trim($content), $matches)) {
+            try {
+                $parentPath = $this->resolver->resolveTemplatePath($matches[1]);
+            } catch (\Throwable) {
+                break;
+            }
+
+            if (isset($seen[$parentPath]) || !file_exists($parentPath)) {
+                break;
+            }
+            $seen[$parentPath] = true;
+
+            $parentSource = file_get_contents($parentPath);
+            if ($parentSource === false) {
+                break;
+            }
+            hash_update($context, $parentSource);
+            $content = $parentSource;
+        }
+
+        return hash_final($context);
     }
 
     private function createCompiler(): TemplateCompiler

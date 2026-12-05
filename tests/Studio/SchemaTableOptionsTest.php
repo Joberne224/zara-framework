@@ -158,6 +158,8 @@ final class TableOptionsRequest implements RequestInterface
 
     public function getMethod(): MethodInterface { throw new LogicException(); }
 
+    public function getBasePath(): string { return ''; }
+
     public function getUri(): UriInterface { throw new LogicException(); }
 
     public function getHeaders(): HeadersInterface { throw new LogicException(); }

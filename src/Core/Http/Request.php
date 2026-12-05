@@ -27,8 +27,19 @@ class Request implements RequestInterface
         private UriInterface $uri,
         private HeadersInterface $headers,
         string|StreamInterface $body = '',
+        private readonly string $basePath = '',
     ) {
         $this->body = $body instanceof StreamInterface ? $body : Stream::fromString($body);
+    }
+
+    /**
+     * The deployment base path of the application ('' when installed at the
+     * root of a domain, e.g. '/project/public' behind a shared host). It is
+     * environment data, not part of any route path.
+     */
+    public function getBasePath(): string
+    {
+        return $this->basePath;
     }
 
     public function withUri(UriInterface $uri): static

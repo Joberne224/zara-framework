@@ -22,6 +22,10 @@ use Zara\Database\Instrumentation\QueryObserverRegistry;
  *      the debug bar HTML immediately before </body>.
  *   4. Returns the modified response.
  *
+ * Zara's own administration surfaces (Studio, Database Admin) are excluded by
+ * route name — see EXCLUDED_ROUTE_NAME_PREFIXES. The bar is never injected
+ * into non-HTML responses: JSON, redirects and assets are left untouched.
+ *
  * This middleware should only be active in debug mode. Register it as a
  * global middleware only in the development bootstrap:
  *
@@ -31,6 +35,24 @@ use Zara\Database\Instrumentation\QueryObserverRegistry;
  */
 final class ProfilerMiddleware implements MiddlewareInterface
 {
+    /**
+     * Route-name prefixes of Zara's own administration surfaces. These tools
+     * render self-contained diagnostic pages and must never carry the debug
+     * bar: Database Admin ships a strict Content-Security-Policy
+     * (style-src/script-src 'self', no 'unsafe-inline') that a browser
+     * enforces against the bar's inline <style>/<script> markup, leaving a
+     * broken, unstyled bar in the page.
+     *
+     * The exclusion is decided on the matched route NAME — the '_route'
+     * attribute the Kernel sets before dispatching middlewares — never on the
+     * URL path. Route names are declared by the modules that register the
+     * routes (StudioModule: 'studio.*', AdminModule: 'zara.database_admin.*')
+     * and are immune to the deployment base path, so the exclusion holds at
+     * the root of a domain as well as behind a subdirectory such as
+     * '/project/public'.
+     */
+    private const EXCLUDED_ROUTE_NAME_PREFIXES = ['studio.', 'zara.database_admin.'];
+
     private DebugBarRenderer $renderer;
 
     public function __construct(
@@ -41,10 +63,7 @@ final class ProfilerMiddleware implements MiddlewareInterface
 
     public function handle(RequestInterface $request, callable $next): ResponseInterface
     {
-        $path = $request->getUri()->getPath();
-        $isStudioRoute = $path === '/studio' || str_starts_with($path, '/studio/');
-
-        if (!Env::isProfilerEnabled() || $isStudioRoute) {
+        if (!Env::isProfilerEnabled() || $this->isExcludedRoute($request)) {
             return $next($request);
         }
 
@@ -65,11 +84,36 @@ final class ProfilerMiddleware implements MiddlewareInterface
         }
     }
 
+    /**
+     * Whether the matched route belongs to one of Zara's administration
+     * surfaces excluded from profiling (see EXCLUDED_ROUTE_NAME_PREFIXES).
+     */
+    private function isExcludedRoute(RequestInterface $request): bool
+    {
+        $routeName = $request->getAttribute('_route');
+         
+        if (!is_string($routeName) || $routeName === '') {
+            return false;
+        }
+
+        foreach (self::EXCLUDED_ROUTE_NAME_PREFIXES as $prefix) {
+            if (str_starts_with($routeName, $prefix)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function inject(ResponseInterface $response): ResponseInterface
     {
-        $contentType = $response->getHeader('Content-Type') ?? 'text/html';
+        $contentType = $response->getHeader('Content-Type');
 
-        if (!str_contains($contentType, 'text/html')) {
+        // Only an explicit HTML Content-Type carries the bar. The previous
+        // fallback treated a missing header as text/html and appended the bar
+        // to redirect responses (RedirectResponse sends no Content-Type) and
+        // to any payload that omits the header.
+        if ($contentType === null || !str_contains($contentType, 'text/html')) {
             return $response;
         }
 

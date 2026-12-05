@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Zara\Controller;
 
 use Zara\Core\Http\HttpStatusCode;
+use Zara\Core\Http\BasePath;
 use Zara\Core\Http\JsonResponse;
 use Zara\Core\Http\RedirectResponse;
 use Zara\Core\Http\Interfaces\ResponseInterface;
@@ -50,6 +51,11 @@ abstract class AbstractController
         ) {
             throw new \InvalidArgumentException('Controller redirects must use a local absolute path.');
         }
+
+        // Root-relative paths are deployment-aware: the base path (resolved
+        // from the SAPI environment) is composed here. Paths already prefixed
+        // by Router::route() are left untouched by BasePath::join().
+        $url = BasePath::join(BasePath::fromServer($_SERVER), $url);
 
         if (!in_array($statusCode, [301, 302, 303, 307, 308], true)) {
             throw new \InvalidArgumentException('Redirect status code must be a 3xx redirect status.');

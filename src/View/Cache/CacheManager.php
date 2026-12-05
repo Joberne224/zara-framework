@@ -63,13 +63,14 @@ final class CacheManager
     }
 
     /**
-     * Determines whether the cache file is still valid.
+     * Determines whether the cache file is still valid for the expected
+     * source fingerprint (see TemplateEngine::sourceFingerprint()).
      */
-    public function isValid(string $templatePath, string $cacheFile): bool
+    public function isValid(string $expectedHash, string $cacheFile): bool
     {
         $this->pathGuard->assertPathIsWithinCache($cacheFile);
 
-        return $this->validator->isValid($templatePath, $cacheFile);
+        return $this->validator->isValid($expectedHash, $cacheFile);
     }
 
     /**

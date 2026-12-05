@@ -17,6 +17,7 @@ use Zara\Core\Routing\Interfaces\RouterInterface;
 use Zara\Database\Exceptions\ConnectionException;
 use Zara\Database\Exceptions\QueryException;
 use Zara\Studio\Database\MysqlStudioDatabaseProvisioner;
+use Zara\Studio\Database\SqliteStudioDatabaseProvisioner;
 use Zara\Studio\Database\StudioDatabaseProvisionerInterface;
 use Zara\Studio\Database\PostgresStudioDatabaseProvisioner;
 use Zara\Studio\Database\StudioConnectionManager;
@@ -32,6 +33,7 @@ final class StudioDatabaseProvisioningController
         private readonly StudioGate $gate,
         private readonly StudioDatabaseProvisionerInterface $provisioner,
         private readonly PostgresStudioDatabaseProvisioner $postgresProvisioner,
+        private readonly SqliteStudioDatabaseProvisioner $sqliteProvisioner,
         private readonly StudioConnectionManager $connections,
         private readonly CsrfTokenManagerInterface $csrf,
         private readonly SessionInterface $session,
@@ -48,13 +50,17 @@ final class StudioDatabaseProvisioningController
         $source = $request->getQueryParams()->getString('source');
         if ($profile !== null
             && ($profile['driver'] ?? 'mysql') !== 'mysql'
-            && !in_array($source, ['mysql', 'postgres'], true)) {
+            && !in_array($source, ['mysql', 'postgres', 'sqlite'], true)) {
             return $this->connectedDatabaseIndex($profile);
         }
 
-        $engineKey = $source === 'postgres' ? 'postgres' : 'mysql';
+        $engineKey = $source === 'postgres' ? 'postgres' : ($source === 'sqlite' ? 'sqlite' : 'mysql');
         $provisioner = $this->provisionerFor($engineKey);
-        $engine = $engineKey === 'postgres' ? 'PostgreSQL' : 'MySQL';
+        $engine = match ($engineKey) {
+            'postgres' => 'PostgreSQL',
+            'sqlite' => 'SQLite',
+            default => 'MySQL',
+        };
         $configurationError = $provisioner->configurationError() ?? '';
         $pageError = '';
         $inventory = [
@@ -128,7 +134,9 @@ final class StudioDatabaseProvisioningController
             if ($search !== '' && stripos($name, $search) === false) {
                 continue;
             }
-            $manageable = $this->isManageableDatabase($name, $engineKey === 'postgres' ? 63 : 64);
+            $manageable = $engineKey === 'sqlite'
+                ? ($provisioner instanceof SqliteStudioDatabaseProvisioner && $provisioner->isValidDatabaseName($name))
+                : $this->isManageableDatabase($name, $engineKey === 'postgres' ? 63 : 64);
             $params = ['database' => $name, 'source' => $engineKey];
             if ($search !== '') {
                 $params['q'] = $search;
@@ -186,7 +194,7 @@ final class StudioDatabaseProvisioningController
             'postgresInventoryUrl' => $this->router->route('studio.database_admin.index', ['source' => 'postgres']),
             'isConnectedDatabase' => false,
             'selectedEngine' => $engine,
-            'selectedCharsetLabel' => $engineKey === 'postgres' ? 'Encoding' : 'Charset',
+            'selectedCharsetLabel' => $engineKey === 'mysql' ? 'Charset' : 'Encoding',
             'selectedIsProtectedDatabase' => $selectedDatabase !== ''
                 && (
                     strcasecmp($selectedDatabase, Env::raw('DB_NAME') ?? '') === 0
@@ -313,14 +321,22 @@ final class StudioDatabaseProvisioningController
         $this->gate->assertPermission('database.create');
         $profile = $this->connections->profile();
         $source = $request->getQueryParams()->getString('source');
-        $engineKey = in_array($source, ['mysql', 'postgres'], true)
+        $engineKey = in_array($source, ['mysql', 'postgres', 'sqlite'], true)
             ? $source
-            : (($profile['driver'] ?? 'mysql') === 'postgres' ? 'postgres' : 'mysql');
-        $engine = $engineKey === 'postgres' ? 'PostgreSQL' : 'MySQL';
-        $hostKey = $engineKey === 'postgres' ? 'STUDIO_PG_ADMIN_HOST' : 'STUDIO_MYSQL_ADMIN_HOST';
-        $portKey = $engineKey === 'postgres' ? 'STUDIO_PG_ADMIN_PORT' : 'STUDIO_MYSQL_ADMIN_PORT';
-        $userKey = $engineKey === 'postgres' ? 'STUDIO_PG_ADMIN_USER' : 'STUDIO_MYSQL_ADMIN_USER';
-        $passKey = $engineKey === 'postgres' ? 'STUDIO_PG_ADMIN_PASS' : 'STUDIO_MYSQL_ADMIN_PASS';
+            : match ($profile['driver'] ?? 'mysql') {
+                'postgres' => 'postgres',
+                'sqlite' => 'sqlite',
+                default => 'mysql',
+            };
+        $engine = match ($engineKey) {
+            'postgres' => 'PostgreSQL',
+            'sqlite' => 'SQLite',
+            default => 'MySQL',
+        };
+        $hostKey = $engineKey === 'postgres' ? 'STUDIO_PG_ADMIN_HOST' : ($engineKey === 'sqlite' ? '' : 'STUDIO_MYSQL_ADMIN_HOST');
+        $portKey = $engineKey === 'postgres' ? 'STUDIO_PG_ADMIN_PORT' : ($engineKey === 'sqlite' ? '' : 'STUDIO_MYSQL_ADMIN_PORT');
+        $userKey = $engineKey === 'postgres' ? 'STUDIO_PG_ADMIN_USER' : ($engineKey === 'sqlite' ? '' : 'STUDIO_MYSQL_ADMIN_USER');
+        $passKey = $engineKey === 'postgres' ? 'STUDIO_PG_ADMIN_PASS' : ($engineKey === 'sqlite' ? '' : 'STUDIO_MYSQL_ADMIN_PASS');
         $provisioner = $this->provisionerFor($engineKey);
         $configurationError = $provisioner->configurationError() ?? '';
         $collations = $engineKey === 'mysql'
@@ -341,7 +357,11 @@ final class StudioDatabaseProvisioningController
             'adminPortVariable' => $portKey,
             'adminUserVariable' => $userKey,
             'adminPasswordVariable' => $passKey,
-            'defaultAdminPort' => $engineKey === 'postgres' ? '5432' : '3306',
+            'defaultAdminPort' => match ($engineKey) {
+                'postgres' => '5432',
+                'sqlite' => '',
+                default => '3306',
+            },
             'flashSuccess' => $this->session->getFlash(self::FLASH_SUCCESS, ''),
             'flashError' => $this->session->getFlash(self::FLASH_ERROR, ''),
         ]);
@@ -358,9 +378,18 @@ final class StudioDatabaseProvisioningController
         $name = trim($request->getPostParams()->getString('name'));
         $profile = $this->connections->profile();
         $source = $request->getPostParams()->getString('source');
-        $engineKey = in_array($source, ['mysql', 'postgres'], true)
+        $engineKey = in_array($source, ['mysql', 'postgres', 'sqlite'], true)
             ? $source
-            : (($profile['driver'] ?? 'mysql') === 'postgres' ? 'postgres' : 'mysql');
+            : match ($profile['driver'] ?? 'mysql') {
+                'postgres' => 'postgres',
+                'sqlite' => 'sqlite',
+                default => 'mysql',
+            };
+        $engine = match ($engineKey) {
+            'postgres' => 'PostgreSQL',
+            'sqlite' => 'SQLite',
+            default => 'MySQL',
+        };
         $collation = trim($request->getPostParams()->getString('collation'));
         try {
             $this->provisionerFor($engineKey)->createDatabase($name, $collation === '' ? null : $collation);
@@ -370,19 +399,25 @@ final class StudioDatabaseProvisioningController
         } catch (ConnectionException | QueryException) {
             $this->session->setFlash(
                 self::FLASH_ERROR,
-                sprintf('Studio could not create the database. Check the dedicated %s server credentials and confirm that this account has the required CREATE/CREATEDB privilege.', $engineKey === 'postgres' ? 'PostgreSQL' : 'MySQL')
+                $engineKey === 'sqlite'
+                    ? 'Studio could not create the SQLite database file. Check that the project storage directory is writable.'
+                    : sprintf('Studio could not create the database. Check the dedicated %s server credentials and confirm that this account has the required CREATE/CREATEDB privilege.', $engine)
             );
             return new RedirectResponse($this->router->route('studio.database_admin.create_form', ['source' => $engineKey]));
         } catch (Throwable) {
             $this->session->setFlash(
                 self::FLASH_ERROR,
-                sprintf('Studio could not create the database. Check the dedicated %s server connection configuration.', $engineKey === 'postgres' ? 'PostgreSQL' : 'MySQL')
+                $engineKey === 'sqlite'
+                    ? 'Studio could not create the SQLite database file. Check that the project storage directory is writable.'
+                    : sprintf('Studio could not create the database. Check the dedicated %s server connection configuration.', $engine)
             );
             return new RedirectResponse($this->router->route('studio.database_admin.create_form', ['source' => $engineKey]));
         }
 
         $message = sprintf(
-            'Database "%s" was created using the separate Studio server connection. Connect to it from Studio to browse and manage its schema.',
+            $engineKey === 'sqlite'
+                ? 'SQLite database "%s" was created as a file in the project storage directory. Connect to it from Studio to browse and manage its schema.'
+                : 'Database "%s" was created using the separate Studio server connection. Connect to it from Studio to browse and manage its schema.',
             $name,
         );
         $this->session->setFlash(self::FLASH_SUCCESS, $message);
@@ -406,9 +441,18 @@ final class StudioDatabaseProvisioningController
         $confirmation = trim($post->getString('confirmation'));
         $profile = $this->connections->profile();
         $source = $post->getString('source');
-        $engineKey = in_array($source, ['mysql', 'postgres'], true)
+        $engineKey = in_array($source, ['mysql', 'postgres', 'sqlite'], true)
             ? $source
-            : (($profile['driver'] ?? 'mysql') === 'postgres' ? 'postgres' : 'mysql');
+            : match ($profile['driver'] ?? 'mysql') {
+                'postgres' => 'postgres',
+                'sqlite' => 'sqlite',
+                default => 'mysql',
+            };
+        $engine = match ($engineKey) {
+            'postgres' => 'PostgreSQL',
+            'sqlite' => 'SQLite',
+            default => 'MySQL',
+        };
         $params = ['source' => $engineKey];
         if ($name !== '') {
             $params['database'] = $name;
@@ -426,7 +470,9 @@ final class StudioDatabaseProvisioningController
         } catch (ConnectionException | QueryException) {
             $this->session->setFlash(
                 self::FLASH_ERROR,
-                sprintf('Studio could not delete the database. Check the dedicated %s server credentials and confirm that this account has the DROP privilege.', $engineKey === 'postgres' ? 'PostgreSQL' : 'MySQL')
+                $engineKey === 'sqlite'
+                    ? 'Studio could not delete the SQLite database file. Check the project storage permissions.'
+                    : sprintf('Studio could not delete the database. Check the dedicated %s server credentials and confirm that this account has the DROP privilege.', $engine)
             );
             return new RedirectResponse($this->router->route('studio.database_admin.index', $params));
         }
@@ -476,7 +522,8 @@ final class StudioDatabaseProvisioningController
         return match ($engine) {
             'mysql' => $this->provisioner,
             'postgres' => $this->postgresProvisioner,
-            default => throw new InvalidArgumentException('Choose MySQL or PostgreSQL database administration.'),
+            'sqlite' => $this->sqliteProvisioner,
+            default => throw new InvalidArgumentException('Choose MySQL, PostgreSQL, or SQLite database administration.'),
         };
     }
 

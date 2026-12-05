@@ -17,6 +17,8 @@ use Zara\Database\Query\Internal\SortDirection;
 use Zara\Studio\Database\Console\DatabaseConsoleManager;
 use Zara\Studio\Database\Console\ConsoleHistory;
 use Zara\Studio\Database\Console\ConsoleHistoryEntry;
+use Zara\Studio\Database\Console\DestructiveQueryAssessment;
+use Zara\Studio\Database\Console\DestructiveQueryDetector;
 use Zara\Studio\Database\StudioConnectionManager;
 use Zara\View\Interfaces\ViewInterface;
 
@@ -42,6 +44,7 @@ final class StudioQueryController
         private readonly SessionInterface $session,
         private readonly RouterInterface $router,
         private readonly ViewInterface $view,
+        private readonly DestructiveQueryDetector $destructiveQueries,
     ) {
         $this->maxQueryBytes = self::environmentLimit('STUDIO_MAX_QUERY_BYTES', self::DEFAULT_MAX_QUERY_BYTES);
         $this->maxDisplayRows = self::environmentLimit('STUDIO_MAX_DISPLAY_ROWS', self::DEFAULT_MAX_DISPLAY_ROWS);
@@ -133,6 +136,19 @@ final class StudioQueryController
         $statements = $this->splitStatements($sql, $driver);
         if ($statements === []) {
             return $this->redirectWithQueryState($sql, 'Enter a SQL statement to run.');
+        }
+
+        // Proportionate confirmation for destructive statements. The modal in
+        // the browser is only an UX layer: this check re-runs on every POST, so
+        // a request that skips it (scripted client, JS disabled) never executes
+        // a destructive statement unconfirmed. Read-only and low-risk
+        // statements (SELECT, INSERT, CREATE) run without extra friction.
+        $blocking = $this->destructiveAssessments($statements, $driver);
+        if ($blocking !== []) {
+            $requiredToken = $this->destructiveConfirmToken($blocking);
+            if (trim($request->getPostParams()->getString('confirmation')) !== $requiredToken) {
+                return $this->redirectWithQueryState($sql, $this->destructiveNotice($blocking, $requiredToken));
+            }
         }
 
         $startedAt = hrtime(true);
@@ -501,6 +517,73 @@ final class StudioQueryController
         ]);
 
         return new \Zara\Core\Http\RedirectResponse($this->router->route('studio.queries'), 303);
+    }
+
+    /**
+     * Analyse every statement and keep the ones whose risk level makes a
+     * confirmation mandatory (high or critical). A detector failure is treated
+     * as an unknown, potentially destructive statement rather than bypassing
+     * the gate.
+     *
+     * @param list<string> $statements
+     * @return list<DestructiveQueryAssessment>
+     */
+    private function destructiveAssessments(array $statements, string $driver): array
+    {
+        $blocking = [];
+        foreach ($statements as $statement) {
+            try {
+                $assessment = $this->destructiveQueries->analyze($statement, $driver);
+            } catch (\Throwable) {
+                $assessment = new DestructiveQueryAssessment(
+                    DestructiveQueryAssessment::OP_OTHER,
+                    DestructiveQueryAssessment::RISK_HIGH,
+                    description: 'The statement could not be analysed automatically.',
+                );
+            }
+            if (in_array($assessment->risk, [DestructiveQueryAssessment::RISK_HIGH, DestructiveQueryAssessment::RISK_CRITICAL], true)) {
+                $blocking[] = $assessment;
+            }
+        }
+
+        return $blocking;
+    }
+
+    /**
+     * The exact word the operator must type to proceed: the detected operation
+     * keyword when a single kind of destructive statement is involved
+     * ("DROP", "DELETE"...), "CONFIRM" when several are mixed, so the
+     * challenge always names what is about to run.
+     *
+     * @param list<DestructiveQueryAssessment> $blocking
+     */
+    private function destructiveConfirmToken(array $blocking): string
+    {
+        $operations = array_values(array_unique(array_map(
+            static fn (DestructiveQueryAssessment $assessment): string => strtoupper($assessment->operation),
+            $blocking,
+        )));
+
+        return count($operations) === 1 ? $operations[0] : 'CONFIRM';
+    }
+
+    /**
+     * Human-readable notice explaining what was detected and how to confirm.
+     *
+     * @param list<DestructiveQueryAssessment> $blocking
+     */
+    private function destructiveNotice(array $blocking, string $requiredToken): string
+    {
+        $consequences = implode(' ', array_map(
+            static fn (DestructiveQueryAssessment $assessment): string => trim($assessment->description),
+            $blocking,
+        ));
+
+        return sprintf(
+            'Destructive operation detected. %s To run it, type "%s" in the confirmation field and run the query again.',
+            $consequences,
+            $requiredToken,
+        );
     }
 
     /**

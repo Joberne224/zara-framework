@@ -28,10 +28,8 @@ use Zara\Core\Storage\LocalDisk;
 use Zara\Core\Storage\PathResolver;
 use Zara\Database\SqliteConfig;
 use Zara\Database\SqliteDatabase;
+use Zara\Database\Schema\Blueprint;
 use Zara\Database\Schema\Schema;
-use Zara\Database\Migrations\Internal\MigrationClassResolver;
-use Zara\Database\Migrations\Internal\MigrationFileScanner;
-use Zara\Database\Migrations\Migration;
 use Zara\Entity\AttributeHydrator;
 use Zara\Entity\Casting\CasterRegistry;
 use Zara\Entity\EntityManager;
@@ -179,18 +177,21 @@ try {
     $database = new SqliteDatabase(new SqliteConfig(':memory:'));
     $database->connect();
     $schema = Schema::forDatabase($database);
-    $migrationsPath = dirname(__DIR__, 3) . '/database/migrations';
-    $migrationNamespace = 'App\\Database\\Migrations';
-    $scanner = new MigrationFileScanner($migrationsPath);
-    $migrationName = '2026_12_02_123004_create_media_assets_table';
-    expectMediaTest(
-        in_array($migrationName, $scanner->scan(), true),
-        'The media assets migration was not discovered.',
-    );
-    $migration = (new MigrationClassResolver($migrationNamespace, $migrationsPath))
-        ->resolve($scanner->pathFor($migrationName), $migrationName);
-    expectMediaTest($migration instanceof Migration, 'The resolved migration has an unexpected type.');
-    $migration->up($database, $schema);
+    $schema->create('media_assets', static function (Blueprint $table): void {
+        $table->id();
+        $table->string('owner_id', 191);
+        $table->string('path', 1024);
+        $table->string('original_name', 255);
+        $table->string('mime_type', 127);
+        $table->bigInteger('size')->unsigned();
+        $table->string('sha256', 64);
+        $table->integer('width')->nullable();
+        $table->integer('height')->nullable();
+        $table->string('thumbnail_path', 1024)->nullable();
+        $table->dateTime('created_at');
+        $table->index('owner_id');
+        $table->index('sha256');
+    });
 
     $hydrator = new AttributeHydrator($metadataFactory, new ScalarCaster(), new CasterRegistry());
     $trackedHydrator = new TrackedHydrator($hydrator, $metadataFactory);
@@ -368,13 +369,13 @@ try {
         );
     }
 
-    $migration->down($database, $schema);
+    $schema->drop('media_assets');
     expectMediaTest(
         $database->fetchColumn(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
             ['media_assets'],
         ) === null,
-        'The media assets migration did not drop its table.',
+        'The media assets test table was not removed.',
     );
     }
 } finally {

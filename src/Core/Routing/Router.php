@@ -9,6 +9,7 @@ use Zara\Core\Routing\Interfaces\RouterInterface;
 use Zara\Core\Routing\Internal\RouteRegistry;
 use Zara\Core\Routing\Internal\RouteMatcher;
 use Zara\Core\Routing\Loader\DelegatingRouteLoader;
+use Zara\Core\Http\BasePath;
 use Zara\Core\Http\Interfaces\RequestInterface;
 use Zara\Core\Routing\Interfaces\RouteMatchInterface;
 use Zara\Core\Routing\Loader\RouteLoaderInterface;
@@ -213,7 +214,10 @@ class Router implements RouterInterface
             $url .= '?' . http_build_query($extra);
         }
 
-        return $url;
+        // Generated URLs are deployment-aware: the base path (e.g.
+        // '/project/public' behind a shared host) is composed here, from the
+        // SAPI environment — never from route declarations.
+        return BasePath::join(BasePath::fromServer($_SERVER), $url);
     }
 
     // -------------------------------------------------------------------------

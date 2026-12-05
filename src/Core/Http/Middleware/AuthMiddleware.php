@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Zara\Core\Http\Middleware;
 
 use Zara\Auth\Interfaces\AuthenticationInterface;
+use Zara\Core\Http\BasePath;
 use Zara\Authorization\Authorization;
 use Zara\Authorization\Interfaces\AuthorizationInterface;
 use Zara\Permission\PermissionRegistry;
@@ -35,7 +36,11 @@ final class AuthMiddleware implements MiddlewareInterface
     {
         $identity = $this->auth->user();
         if ($identity === null) {
-            return new RedirectResponse($this->loginPath);
+            // The login path is declared as a logical HTTP path; the
+            // deployment base path comes from the request environment.
+            return new RedirectResponse(
+                BasePath::join($request->getBasePath(), $this->loginPath)
+            );
         }
 
         if ($this->requiredRoles !== [] && !$this->authorization->hasAnyRole($identity, $this->requiredRoles)) {

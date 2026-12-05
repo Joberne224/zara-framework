@@ -33,6 +33,12 @@ interface RequestInterface
 
     public function getMethod(): MethodInterface;
 
+    /**
+     * The deployment base path of the application ('' when installed at the
+     * root of a domain). Environment data, never part of a route path.
+     */
+    public function getBasePath(): string;
+
     public function getUri(): UriInterface;
 
     public function getHeaders(): HeadersInterface;

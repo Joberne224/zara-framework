@@ -52,6 +52,13 @@ final class ServerRequestFactory implements ServerRequestFactoryInterface
             $headers instanceof HeadersInterface => $headers,
         };
 
+        // The deployment base path (e.g. '/project/public' when the document
+        // root sits above the project) is stripped here so the Router matches
+        // the logical HTTP paths routes are declared with.
+        $basePath = BasePath::fromServer($server);
+        $uri      = new Uri((string) ($server['REQUEST_URI'] ?? '/'));
+        $uri      = $uri->withPath(BasePath::stripFromPath($basePath, $uri->getPath()));
+
         return new Request(
             queryParams: new ParameterBag($query),
             postParams: new ParameterBag($post),
@@ -59,9 +66,10 @@ final class ServerRequestFactory implements ServerRequestFactoryInterface
             files: $this->fileNormalizer->normalize($files),
             cookie: new ParameterBag($cookies),
             method: new Method((string) ($server['REQUEST_METHOD'] ?? 'GET')),
-            uri: new Uri((string) ($server['REQUEST_URI'] ?? '/')),
+            uri: $uri,
             headers: $headersInstance,
             body: $body,
+            basePath: $basePath,
         );
     }
 }

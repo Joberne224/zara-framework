@@ -34,15 +34,10 @@
                         <span class="badge">read-only</span>
                     {% endif %}
                 </div>
-                <form method="post" action="{{ commandRunUrl }}" class="command-form">
+                <form method="post" action="{{ commandRunUrl }}" class="command-form" {% if command.requiresConfirmation %}data-studio-confirm data-confirm-title="Run {{ command.name }}?" data-confirm-message="{{ command.description }}" data-confirm-level="warning" data-confirm-acknowledge="I understand this clears generated cache files." data-confirm-acknowledge-field="confirm" data-confirm-acknowledge-value="yes" data-confirm-label="Run command" data-confirm-loading-label="Running…"{% endif %}>
                     <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
                     <input type="hidden" name="command" value="{{ command.name }}">
-                    {% if command.requiresConfirmation %}
-                        <label class="command-confirm">
-                            <input type="checkbox" name="confirm" value="yes" required>
-                            <span>I understand this clears generated cache files.</span>
-                        </label>
-                    {% endif %}
+                    {% if command.requiresConfirmation %}<input type="hidden" name="confirm" value="">{% endif %}
                     <button class="btn {% if command.mutating %}btn-danger{% else %}btn-primary{% endif %}" type="submit">Run command</button>
                 </form>
             </article>

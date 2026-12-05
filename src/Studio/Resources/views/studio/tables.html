@@ -37,10 +37,9 @@
                 </details>
                 <details>
                     <summary>Delete table</summary>
-                    <form method="post" action="{{ table.dropUrl }}" class="stack">
+                    <form method="post" action="{{ table.dropUrl }}" class="stack" data-studio-confirm data-confirm-title="Delete table {{ table.name }}?" data-confirm-message="The table and all of its data will be permanently deleted. This action cannot be undone." data-confirm-level="danger" data-confirm-target="{{ table.name }}" data-confirm-target-hint="Type {{ table.name }} exactly to confirm." data-confirm-label="Delete table and data" data-confirm-loading-label="Deleting…">
                         <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
-                        <label for="drop-confirmation-{{ table.name }}">Type <strong>{{ table.name }}</strong> to confirm</label>
-                        <input id="drop-confirmation-{{ table.name }}" name="confirmation" type="text" autocomplete="off" required>
+                        <input type="hidden" name="confirmation" value="">
                         <button class="btn btn-small btn-danger" type="submit">Delete table and data</button>
                     </form>
                 </details>

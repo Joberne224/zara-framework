@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Zara\View\Registry;
 
 use Zara\View\Asset\AssetResolverInterface;
+use Zara\Core\Http\BasePath;
 use Zara\Core\Routing\Interfaces\RouterInterface;
 
 /**
@@ -23,8 +24,7 @@ final class FunctionRegistry
         ?string $baseUrl = null,
     ) {
         if ($baseUrl === null) {
-            $baseUrl = str_replace('/index.php', '', $_SERVER['SCRIPT_NAME'] ?? '');
-            $baseUrl = rtrim($baseUrl, '/');
+            $baseUrl = BasePath::fromServer($_SERVER);
         }
 
         // 1. Static URL generation

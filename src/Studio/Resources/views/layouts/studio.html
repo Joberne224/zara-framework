@@ -110,11 +110,24 @@
         .import-preview-table-wrap{max-width:100%;overflow:auto}
         .import-preview-table-wrap .grid{margin-bottom:10px}
         .import-confirm{margin-top:14px}
-        .studio-confirm-dialog{width:min(480px,calc(100vw - 32px));padding:0;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 24px 80px rgba(0,0,0,.48)}
+        .studio-confirm-dialog{width:min(480px,calc(100vw - 32px));padding:0;border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 24px 80px rgba(0,0,0,.48)}
         .studio-confirm-dialog::backdrop{background:rgba(5,9,13,.72);backdrop-filter:blur(3px)}
+        .studio-confirm-dialog.is-warning{border-top-color:var(--warn)}
+        .studio-confirm-dialog.is-danger{border-top-color:var(--danger)}
+        .studio-confirm-dialog.is-info{border-top-color:var(--accent)}
+        .studio-confirm-dialog.is-busy{pointer-events:none}
+        .studio-confirm-dialog.is-busy .studio-confirm-actions{opacity:.65}
         .studio-confirm-content{padding:22px}
-        .studio-confirm-content h2{margin:0 0 10px;font-size:18px}
+        .studio-confirm-heading{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+        .studio-confirm-heading h2{margin:0;font-size:18px}
+        .studio-confirm-icon{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;flex:none;font-weight:700;font-size:15px;background:color-mix(in srgb,var(--accent) 18%,var(--panel));color:var(--accent)}
+        .studio-confirm-dialog.is-warning .studio-confirm-icon{background:color-mix(in srgb,var(--warn) 18%,var(--panel));color:var(--warn)}
+        .studio-confirm-dialog.is-danger .studio-confirm-icon{background:color-mix(in srgb,var(--danger) 18%,var(--panel));color:var(--danger)}
         .studio-confirm-content p{margin:0;color:var(--muted);white-space:pre-line}
+        .studio-confirm-details{margin:12px 0 0;padding:10px;border:1px solid var(--line);border-radius:7px;background:var(--panel-2);font:12px/1.5 var(--mono);color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
+        .studio-confirm-acknowledge,.studio-confirm-target{display:grid;gap:6px;margin:14px 0 0;color:var(--ink);font-size:14px}
+        .studio-confirm-acknowledge{grid-template-columns:auto 1fr;align-items:start}
+        .studio-confirm-acknowledge input{margin-top:2px}
         .studio-confirm-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:24px}
         .studio-confirm-actions button{font:inherit}
         .studio-confirm-actions .is-danger{background:var(--danger);border-color:var(--danger);color:#19090b}
@@ -195,8 +208,6 @@
         .command-card code,.command-result code{color:var(--accent);font-family:var(--mono)}
         .command-card p{font-size:12px}
         .command-form{display:grid;gap:10px}
-        .command-confirm{display:flex;gap:8px;align-items:flex-start;color:var(--muted);font-size:11px}
-        .command-confirm input{margin:2px 0 0;accent-color:var(--accent)}
         .command-form .btn{justify-self:start}
         .command-result{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
         .command-result.is-success{border-color:rgba(89,194,166,.4)}
@@ -500,8 +511,20 @@
     </div>
     <dialog class="studio-confirm-dialog" id="studio-confirm-dialog" aria-labelledby="studio-confirm-title" aria-describedby="studio-confirm-message">
         <div class="studio-confirm-content">
-            <h2 id="studio-confirm-title">Confirm action</h2>
+            <div class="studio-confirm-heading">
+                <span class="studio-confirm-icon" id="studio-confirm-icon" aria-hidden="true">?</span>
+                <h2 id="studio-confirm-title">Confirm action</h2>
+            </div>
             <p id="studio-confirm-message">Are you sure you want to continue?</p>
+            <pre class="studio-confirm-details" id="studio-confirm-details" hidden></pre>
+            <label class="studio-confirm-acknowledge" id="studio-confirm-acknowledge" hidden>
+                <input type="checkbox" data-studio-confirm-acknowledge-input>
+                <span data-studio-confirm-acknowledge-label></span>
+            </label>
+            <label class="studio-confirm-target" id="studio-confirm-target" hidden>
+                <span data-studio-confirm-target-label></span>
+                <input type="text" data-studio-confirm-target-input autocomplete="off" spellcheck="false">
+            </label>
             <div class="studio-confirm-actions">
                 <button class="btn" type="button" data-studio-confirm-cancel>Cancel</button>
                 <button class="btn btn-primary" type="button" data-studio-confirm-accept>Confirm</button>

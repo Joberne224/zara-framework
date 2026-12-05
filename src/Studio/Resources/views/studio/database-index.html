@@ -18,6 +18,9 @@
             {% if selectedEngine == 'PostgreSQL' %}
                 <a class="btn" href="{{ postgresInventoryUrl }}">PostgreSQL server inventory</a>
                 <a class="btn" href="{{ mysqlInventoryUrl }}">MySQL server inventory</a>
+            {% elseif selectedEngine == 'SQLite' %}
+                <a class="btn" href="{{ databaseCreateFormUrl }}">Create SQLite database</a>
+                <a class="btn" href="{{ mysqlInventoryUrl }}">MySQL server inventory</a>
             {% else %}
                 <a class="btn" href="{{ mysqlInventoryUrl }}">MySQL server inventory</a>
             {% endif %}
@@ -115,6 +118,8 @@
             {% endif %}
             {% if isConnectedDatabase %}
                 <p class="database-footnote">This page reflects the single database connected for this Studio session. Other sessions can connect to a different engine independently.</p>
+            {% elseif selectedEngine == 'SQLite' %}
+                <p class="database-footnote">Each SQLite database is a file in the project's storage directory; storage values are the file sizes. Table counts are unavailable for unreadable files.</p>
             {% else %}
                 <p class="database-footnote">System databases are hidden. Storage values are estimates reported by the {{ selectedEngine }} server; table counts are unavailable for unconnected databases.</p>
             {% endif %}
@@ -200,6 +205,13 @@
                         <a class="btn" href="{{ createTableUrl }}">Create table</a>
                         <a class="btn" href="{{ connectionsUrl }}">Change connection</a>
                     </div>
+                {% elseif isConnectedDatabase and selectedEngine == 'SQLite' %}
+                    <div class="database-danger">
+                        <div><strong>SQLite file actions</strong><p>Create new SQLite databases as files in the project's storage directory. Table and column changes use the active connection and its permissions.</p></div>
+                        <a class="btn" href="{{ databaseCreateFormUrl }}">Create database</a>
+                        <a class="btn" href="{{ createTableUrl }}">Create table</a>
+                        <a class="btn" href="{{ connectionsUrl }}">Change connection</a>
+                    </div>
                 {% elseif isConnectedDatabase %}
                     <div class="database-danger">
                         <div><strong>Connection-scoped actions</strong><p>Create and alter tables through the active connection and schema editor. Database creation requires the separate server administrator.</p></div>
@@ -211,16 +223,15 @@
                         <span class="badge badge-readonly">Protected</span>
                     </div>
                 {% else %}
-                    <form method="post" action="{{ databaseDropUrl }}" class="database-danger">
+                    <form method="post" action="{{ databaseDropUrl }}" class="database-danger" data-studio-confirm data-confirm-title="Delete database {{ selectedDatabase }}?" data-confirm-message="The database and all of its tables and data will be permanently deleted. This action cannot be undone." data-confirm-level="danger" data-confirm-target="{{ selectedDatabase }}" data-confirm-target-hint="Type {{ selectedDatabase }} exactly to confirm." data-confirm-label="Delete database" data-confirm-loading-label="Deleting…">
                         <div class="database-danger-copy">
                             <strong>Delete this database</strong>
                             <p>Permanently remove this database and all its data.</p>
-                            <label for="database-drop-confirmation">Type <b>{{ selectedDatabase }}</b> to confirm</label>
-                            <input id="database-drop-confirmation" name="confirmation" type="text" autocomplete="off" required>
                         </div>
                         <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
                         <input type="hidden" name="name" value="{{ selectedDatabase }}">
                         <input type="hidden" name="source" value="{{ databaseSource }}">
+                        <input type="hidden" name="confirmation" value="">
                         <button class="btn btn-danger" type="submit">Delete database</button>
                     </form>
                 {% endif %}

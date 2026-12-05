@@ -5,27 +5,37 @@
 {% block body %}
     <section class="panel" style="max-width:760px">
         <h2>Provision a database</h2>
-        <p>This action uses a separate {{ selectedEngine }} server connection. It does not reuse or change the application's database connection.</p>
+        {% if databaseSource == 'sqlite' %}
+            <p>This action creates a new SQLite database file in the project's <code>storage/</code> directory. It does not reuse or change the application's database connection.</p>
+        {% else %}
+            <p>This action uses a separate {{ selectedEngine }} server connection. It does not reuse or change the application's database connection.</p>
+        {% endif %}
         {% if flashError is not empty %}<div class="flash is-error" role="alert">{{ flashError }}</div>{% endif %}
         {% if flashSuccess is not empty %}<div class="flash is-success" role="status">{{ flashSuccess }}</div>{% endif %}
 
         {% if configurationError is not empty %}
             <div class="flash is-error" role="alert">{{ configurationError }}</div>
-            <p>Set these values in your private local environment file. Use a dedicated development account; do not grant database-creation privileges to the application's runtime account unless that is an intentional choice.</p>
-            <pre>{{ adminHostVariable }}=127.0.0.1
+            {% if databaseSource != 'sqlite' %}
+                <p>Set these values in your private local environment file. Use a dedicated development account; do not grant database-creation privileges to the application's runtime account unless that is an intentional choice.</p>
+                <pre>{{ adminHostVariable }}=127.0.0.1
 {{ adminPortVariable }}={{ defaultAdminPort }}
 {{ adminUserVariable }}=your-development-admin
 {{ adminPasswordVariable }}=your-secret</pre>
-            {% if databaseSource == 'postgres' %}<p>For remote PostgreSQL, also set <code>STUDIO_PG_ADMIN_SSL_CA</code> to the trusted CA certificate path.</p>{% endif %}
+                {% if databaseSource == 'postgres' %}<p>For remote PostgreSQL, also set <code>STUDIO_PG_ADMIN_SSL_CA</code> to the trusted CA certificate path.</p>{% endif %}
+            {% endif %}
         {% else %}
-            <p class="field-hint">The configured account must be allowed to create databases. Credentials are read from the process environment and are never displayed here.</p>
+            {% if databaseSource == 'sqlite' %}
+                <p class="field-hint">The name becomes the file name: <code>storage/&lt;name&gt;.sqlite</code>. The project's storage directory must be writable.</p>
+            {% else %}
+                <p class="field-hint">The configured account must be allowed to create databases. Credentials are read from the process environment and are never displayed here.</p>
+            {% endif %}
             <form method="post" action="{{ databaseCreateUrl }}" class="stack">
                 <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
                 <input type="hidden" name="source" value="{{ databaseSource }}">
                 <label class="login-row">
                     <span class="field-name">Database name</span>
                     <input name="name" type="text" value="{{ targetDatabase }}" maxlength="{% if databaseSource == 'postgres' %}63{% else %}64{% endif %}" pattern="[A-Za-z_][A-Za-z0-9_]{0,{% if databaseSource == 'postgres' %}62{% else %}63{% endif %}}" autocomplete="off" required>
-                    <span class="field-hint">Use letters, numbers, or underscores; the first character must be a letter or underscore.{% if databaseSource == 'postgres' %} PostgreSQL names are limited to 63 characters.{% else %} MySQL names are limited to 64 characters.{% endif %}</span>
+                    <span class="field-hint">Use letters, numbers, or underscores; the first character must be a letter or underscore.{% if databaseSource == 'postgres' %} PostgreSQL names are limited to 63 characters.{% elseif databaseSource == 'sqlite' %} The database is created as the file <code>storage/&lt;name&gt;.sqlite</code>.{% else %} MySQL names are limited to 64 characters.{% endif %}</span>
                 </label>
                 {% if databaseSource == 'mysql' %}
                     <label class="login-row">
@@ -44,7 +54,11 @@
 
         <div class="panel" style="margin-top:16px">
             <h2>After creation</h2>
-            <p>After creation, connect to the new database from Studio's connection page. This does not require changing <code>DB_NAME</code> or reloading the application.</p>
+            {% if databaseSource == 'sqlite' %}
+                <p>After creation, connect to the new database from Studio's connection page: choose the SQLite driver and enter the path <code>storage/&lt;name&gt;.sqlite</code>. This does not require changing the application's configuration.</p>
+            {% else %}
+                <p>After creation, connect to the new database from Studio's connection page. This does not require changing <code>DB_NAME</code> or reloading the application.</p>
+            {% endif %}
             <a class="btn btn-primary" href="{{ connectionsUrl }}">Connect in Studio</a>
         </div>
     </section>

@@ -19,9 +19,9 @@
                 {% endfor %}
                 </tbody>
             </table>
-            <form method="post" action="{{ runUrl }}" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+            <form method="post" action="{{ runUrl }}" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;" data-studio-confirm data-confirm-title="Apply pending migrations?" data-confirm-message="The pending migrations listed above will run in order against the active database connection. Each migration's up() will execute." data-confirm-target="migrate" data-confirm-target-hint='Type "migrate" exactly to confirm.' data-confirm-label="Apply pending" data-confirm-loading-label="Applying…">
                 <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
-                <input type="text" name="confirmation" placeholder='type "migrate" to confirm' autocomplete="off">
+                <input type="hidden" name="confirmation" value="">
                 <button class="btn btn-primary" type="submit">Apply pending</button>
             </form>
         {% endif %}
@@ -40,9 +40,9 @@
                 {% endfor %}
                 </tbody>
             </table>
-            <form method="post" action="{{ rollbackUrl }}" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+            <form method="post" action="{{ rollbackUrl }}" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;" data-studio-confirm data-confirm-title="Roll back the last batch?" data-confirm-message="The down() method of each migration in the last batch will run. Structural changes made by these migrations may be reversed — data created since may be lost." data-confirm-details="Will run down() on every migration of the last batch, in reverse order." data-confirm-level="danger" data-confirm-target="rollback" data-confirm-target-hint='Type "rollback" exactly to confirm.' data-confirm-label="Roll back last batch" data-confirm-loading-label="Rolling back…">
                 <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
-                <input type="text" name="confirmation" placeholder='type "rollback" to confirm' autocomplete="off">
+                <input type="hidden" name="confirmation" value="">
                 <button class="btn btn-danger" type="submit">Roll back last batch</button>
             </form>
         {% endif %}

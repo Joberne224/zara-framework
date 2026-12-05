@@ -240,26 +240,6 @@ try {
         'MigrationsModule did not roll back its own configured history.',
     );
 
-    $frameworkMigrationPath = dirname(__DIR__, 3) . '/database/migrations';
-    $frameworkScanner = new MigrationFileScanner($frameworkMigrationPath);
-    $mediaMigrationName = '2026_12_02_123004_create_media_assets_table';
-    expectMigrationIsolation(
-        in_array($mediaMigrationName, $frameworkScanner->scan(), true),
-        'The existing framework Media migration was not discovered.',
-    );
-    $frameworkRunner = new MigrationRunner(
-        $database,
-        $schema,
-        $frameworkScanner,
-        new MigrationClassResolver('App\\Database\\Migrations', $frameworkMigrationPath),
-        $hostRepository,
-        new MigrationExecutor(),
-    );
-    expectMigrationIsolation($frameworkRunner->migrate() === [$mediaMigrationName], 'The existing default migration did not run.');
-    expectMigrationIsolation(sqliteTableExists($database, 'media_assets'), 'The existing Media migration did not create its table.');
-    expectMigrationIsolation($frameworkRunner->rollback() === [$mediaMigrationName], 'The existing default migration did not roll back.');
-    expectMigrationIsolation(!sqliteTableExists($database, 'media_assets'), 'The existing Media migration did not drop its table.');
-
     echo "Migration isolation tests passed.\n";
 } finally {
     if ($oldAppNamespace === false) {

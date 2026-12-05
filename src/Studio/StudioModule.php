@@ -22,6 +22,7 @@ use Zara\Studio\Database\Console\DatabaseConsoleManager;
 use Zara\Studio\Database\Console\DestructiveQueryDetector;
 use Zara\Studio\Database\MysqlStudioDatabaseProvisioner;
 use Zara\Studio\Database\PostgresStudioDatabaseProvisioner;
+use Zara\Studio\Database\SqliteStudioDatabaseProvisioner;
 use Zara\Studio\Database\StudioConnectionManager;
 use Zara\Studio\Database\StudioDatabaseProvisionerInterface;
 use Zara\Studio\Editing\RowEditor;
@@ -141,6 +142,15 @@ final class StudioModule
             'scope' => 'singleton',
             'public' => false,
             'arguments' => ['logger' => '@' . LoggerInterface::class],
+        ]);
+        $container->define(SqliteStudioDatabaseProvisioner::class, [
+            'callable' => SqliteStudioDatabaseProvisioner::class,
+            'scope' => 'singleton',
+            'public' => false,
+            'arguments' => [
+                'logger' => '@' . LoggerInterface::class,
+                'projectRoot' => $projectRoot,
+            ],
         ]);
 
         $container->define(StudioConnectionManager::class, [
@@ -357,6 +367,7 @@ final class StudioModule
                 'gate' => '@' . StudioGate::class,
                 'provisioner' => '@' . StudioDatabaseProvisionerInterface::class,
                 'postgresProvisioner' => '@' . PostgresStudioDatabaseProvisioner::class,
+                'sqliteProvisioner' => '@' . SqliteStudioDatabaseProvisioner::class,
                 'connections' => '@' . StudioConnectionManager::class,
                 'csrf' => '@' . CsrfTokenManagerInterface::class,
                 'session' => '@' . SessionInterface::class,
@@ -401,6 +412,7 @@ final class StudioModule
                 'session' => '@' . SessionInterface::class,
                 'router' => '@' . RouterInterface::class,
                 'view' => '@Zara\\Studio\\Http\\StudioView',
+                'destructiveQueries' => '@' . DestructiveQueryDetector::class,
             ],
         ]);
 

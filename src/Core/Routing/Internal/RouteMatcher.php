@@ -113,7 +113,8 @@ final class RouteMatcher implements RouteMatcherInterface
                 $callable,
                 $namespace,
                 $controller->class,
-                $controller->method
+                $controller->method,
+                $routeInfo->getName()
             );
         }
 
@@ -123,7 +124,7 @@ final class RouteMatcher implements RouteMatcherInterface
             );
         }
 
-        return new RouteMatch($params, $middlewares, $callable, $namespace);
+        return new RouteMatch($params, $middlewares, $callable, $namespace, name: $routeInfo->getName());
     }
 
     private function resolveController(

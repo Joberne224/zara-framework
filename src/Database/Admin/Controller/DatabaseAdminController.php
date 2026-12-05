@@ -22,7 +22,7 @@ use Zara\Database\Admin\DatabaseAdminService;
 use Zara\View\Interfaces\ViewInterface;
 
 /** HTTP adapter for Zara's framework-shipped database administration module. */
-#[Route(path: '/project/public/admin/database', name: 'zara.database_admin.')]
+#[Route(path: '/admin/database', name: 'zara.database_admin.')]
 final class DatabaseAdminController
 {
     public function __construct(
