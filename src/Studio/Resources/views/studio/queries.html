@@ -805,7 +805,7 @@
 
             {% if queryHistory is not empty %}
             <div class="query-history-footer">
-                <form method="post" action="{{ historyClearUrl }}" onsubmit="return confirm('Clear the query history? Audit and security records are not affected.')">
+                <form method="post" action="{{ historyClearUrl }}" data-studio-confirm data-confirm-title="Clear query history?" data-confirm-message="All queries recorded in the history will be deleted. This only clears Studio's query history — the database data and tables are not affected." data-confirm-label="Clear history" data-confirm-loading-label="Clearing…">
                     <input type="hidden" name="{{ csrfFieldName }}" value="{{ csrfToken }}">
                     <input type="hidden" name="clear_history" value="1">
                     <button class="btn btn-small btn-danger" type="submit">Clear history</button>
