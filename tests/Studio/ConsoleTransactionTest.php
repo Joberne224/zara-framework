@@ -204,6 +204,22 @@ $session4 = new ArraySession([ // same session, but the transaction flag was los
 $manager4 = makeManager($sqlitePath, $session4);
 expect($manager4->database()->isInTransaction() === false, 'M2: the abandoned transaction was rolled back on the next request');
 expect(countRows($manager4->database(), 'abandoned-row') === 0, 'M2: the abandoned work was not persisted');
+expect($manager4->pullConsoleTransactionLost(), 'M2: the abandoned transaction raised a one-shot loss notice');
+expect($manager4->pullConsoleTransactionLost() === false, 'M2: the loss notice is consumed on first read');
+
+// M4: a transaction whose flag survived but whose transaction vanished
+// (rolled back when its request ended — what PHP does to every request's
+// PDO objects on the dev server) raises the same one-shot notice instead of
+// silently dropping the user's transaction.
+$session6 = new ArraySession([
+    'studio.database_connection' => $session3->get('studio.database_connection'),
+    'studio.database_connection.verified_at' => $session3->get('studio.database_connection.verified_at'),
+    'studio.console.transaction_open' => true, // stale: no transaction exists anymore
+]);
+$manager6 = makeManager($sqlitePath, $session6);
+expect($manager6->database()->isInTransaction() === false, 'M4: no transaction is open for the stale flag');
+expect($manager6->pullConsoleTransactionLost(), 'M4: the lost transaction raised a one-shot notice');
+expect($manager6->pullConsoleTransactionLost() === false, 'M4: the notice is consumed exactly once');
 
 // M3: disconnect() closes a still-open transaction instead of stranding it.
 $manager5 = makeManager($sqlitePath, $session3);

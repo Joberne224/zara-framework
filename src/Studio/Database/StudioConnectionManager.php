@@ -29,6 +29,7 @@ final class StudioConnectionManager
     private const SESSION_KEY = 'studio.database_connection';
     private const VERIFIED_AT_KEY = 'studio.database_connection.verified_at';
     private const CONSOLE_TRANSACTION_KEY = 'studio.console.transaction_open';
+    private const CONSOLE_TRANSACTION_LOST_KEY = 'studio.console.transaction_lost';
 
     private ?DatabaseInterface $database = null;
     private ?string $connectionKey = null;
@@ -379,14 +380,36 @@ final class StudioConnectionManager
             } catch (\Throwable $e) {
                 $this->logger->error('Failed to roll back an abandoned Studio console transaction: ' . $e->getMessage());
             }
+            $this->session->set(self::CONSOLE_TRANSACTION_LOST_KEY, true);
             $this->markConsoleTransactionClosed();
 
             return;
         }
 
         if ($this->session->get(self::CONSOLE_TRANSACTION_KEY) === true) {
+            // The tracked transaction no longer exists: it was rolled back
+            // when its request ended (PHP destroys the request's PDO objects,
+            // rolling back open transactions), so the session flag can only
+            // be stale. Warn the user instead of dropping it silently.
             $this->markConsoleTransactionClosed();
+            $this->session->set(self::CONSOLE_TRANSACTION_LOST_KEY, true);
         }
+    }
+
+    /**
+     * Whether a tracked console transaction was lost since the last check —
+     * rolled back when its request ended, or abandoned on a reused
+     * connection. The notice is consumed on first read so the console
+     * surfaces it exactly once.
+     */
+    public function pullConsoleTransactionLost(): bool
+    {
+        if ($this->session->get(self::CONSOLE_TRANSACTION_LOST_KEY) !== true) {
+            return false;
+        }
+        $this->session->remove(self::CONSOLE_TRANSACTION_LOST_KEY);
+
+        return true;
     }
 
     /**

@@ -269,6 +269,10 @@ final class StudioQueryController
 
             if ($executor->beginTransaction()) {
                 $this->connections->markConsoleTransactionOpen();
+                $this->session->setFlash(
+                    'studio.info',
+                    'A console transaction lives only for the request that opened it: when the request ends it is rolled back, and statements run in later requests are committed on their own.'
+                );
 
                 return $this->redirectWithSuccess('Transaction started.');
             }
@@ -652,6 +656,10 @@ final class StudioQueryController
     private function render(string $sql = '', string $error = '', array $result = [], array $history = [], array $historyPage = [], bool $inTransaction = false): ResponseInterface
     {
         $profile = $this->connections->displayProfile() ?? [];
+        $flashInfo = $this->session->getFlash('studio.info', '');
+        if ($this->connections->pullConsoleTransactionLost()) {
+            $flashInfo = 'The console transaction opened earlier was rolled back when its request ended; statements run in later requests were committed on their own.';
+        }
         $tables = [];
         $tableColumns = [];
         if ($profile !== []) {
@@ -687,7 +695,7 @@ final class StudioQueryController
             'activeConnection' => $profile,
             'flashError' => $this->session->getFlash('studio.error', ''),
             'flashSuccess' => $this->session->getFlash('studio.success', ''),
-            'flashInfo' => $this->session->getFlash('studio.info', ''),
+            'flashInfo' => $flashInfo,
             'signedIn' => true,
             'indexUrl' => $this->router->route('studio.index'),
             'connectionsUrl' => $this->router->route('studio.connections'),
