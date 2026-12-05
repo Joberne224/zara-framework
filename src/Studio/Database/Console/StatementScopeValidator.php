@@ -96,8 +96,11 @@ final class StatementScopeValidator
             if (strcasecmp($name, $currentDatabase) === 0) {
                 continue;
             }
-            if (in_array(strtolower($name), self::META_DATABASES, true)
-                && strcasecmp($currentDatabase, $name) === 0) {
+            // Metadata catalogues are always readable from any connection:
+            // SHOW DATABASES lists them, and querying information_schema is a
+            // routine, in-scope console operation. Treating them as foreign
+            // databases would reject every legitimate catalogue query.
+            if (in_array(strtolower($name), self::META_DATABASES, true)) {
                 continue;
             }
             $others[strtolower($name)] = $name;

@@ -19,6 +19,7 @@ use Zara\Studio\Database\Console\ConsoleHistory;
 use Zara\Studio\Database\Console\ConsoleHistoryEntry;
 use Zara\Studio\Database\Console\DestructiveQueryAssessment;
 use Zara\Studio\Database\Console\DestructiveQueryDetector;
+use Zara\Studio\Database\Console\StatementScopeValidator;
 use Zara\Studio\Database\StudioConnectionManager;
 use Zara\View\Interfaces\ViewInterface;
 
@@ -35,6 +36,18 @@ final class StudioQueryController
     private readonly int $maxQueryBytes;
     private readonly int $maxDisplayRows;
     private readonly int $maxDisplayCellBytes;
+
+    /**
+     * Stateless database-scope analyser for the console's arbitrary SQL.
+     * Lazily built so the controller's constructor signature (and the
+     * container wiring that feeds it) stays untouched.
+     */
+    private ?StatementScopeValidator $scopeValidator = null;
+
+    private function scopeValidator(): StatementScopeValidator
+    {
+        return $this->scopeValidator ??= new StatementScopeValidator();
+    }
 
     public function __construct(
         private readonly StudioGate $gate,
@@ -136,6 +149,21 @@ final class StudioQueryController
         $statements = $this->splitStatements($sql, $driver);
         if ($statements === []) {
             return $this->redirectWithQueryState($sql, 'Enter a SQL statement to run.');
+        }
+
+        // Database-scope validation, before the destructive gate and before any
+        // execution: the console runs arbitrary statements with the connected
+        // account's privileges, which often hold server-wide grants. A
+        // statement reaching outside the connected database is refused outright,
+        // so a refused batch has no effect on any database.
+        $scopeViolation = $this->scopeViolation(
+            $statements,
+            $driver,
+            trim($profile['database'] ?? ''),
+            $this->knownDatabases($driver),
+        );
+        if ($scopeViolation !== null) {
+            return $this->redirectWithQueryState($sql, $scopeViolation);
         }
 
         // Proportionate confirmation for destructive statements. The modal in
@@ -527,6 +555,68 @@ final class StudioQueryController
         ]);
 
         return new \Zara\Core\Http\RedirectResponse($this->router->route('studio.queries'), 303);
+    }
+
+    /**
+     * The reason of the first statement that reaches outside the connected
+     * database, or null when the whole batch is in scope. Statements arrive
+     * already split by splitStatements() — one per entry, exactly the
+     * single-statement input StatementScopeValidator documents.
+     *
+     * @param list<string> $statements
+     * @param list<string> $knownDatabases
+     */
+    private function scopeViolation(
+        array $statements,
+        string $driver,
+        string $currentDatabase,
+        array $knownDatabases,
+    ): ?string {
+        foreach ($statements as $statement) {
+            $assessment = $this->scopeValidator()->analyze($statement, $driver, $currentDatabase, $knownDatabases);
+            if ($assessment->violatesScope()) {
+                return $assessment->reason();
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Databases the connected server exposes, so the scope validator can
+     * recognise references to another database. SQLite connects to a single
+     * file: no catalogue exists. When the catalogue cannot be read (missing
+     * privileges, server error), an empty list degrades the validator to its
+     * keyword rules only (USE / ATTACH / database-level DDL) — its documented
+     * degraded mode, chosen over refusing every statement defensively.
+     *
+     * @return list<string>
+     */
+    private function knownDatabases(string $driver): array
+    {
+        if ($driver === 'sqlite') {
+            return [];
+        }
+
+        try {
+            $rows = $driver === 'mysql'
+                ? $this->connections->database()->query('SHOW DATABASES')
+                : $this->connections->database()->query(
+                    'SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate'
+                );
+        } catch (\Throwable) {
+            return [];
+        }
+
+        $names = [];
+        foreach ($rows as $row) {
+            $name = is_array($row) ? reset($row) : null;
+            if (is_string($name) && $name !== '') {
+                $names[] = $name;
+            }
+        }
+
+        return $names;
     }
 
     /**
