@@ -27,7 +27,6 @@ final class ConsoleQueryExecutor
 
     private int $maxDisplayRows;
     private int $maxDisplayCellBytes;
-    private bool $inTransaction = false;
 
     public function __construct(
         private readonly DatabaseInterface $database,
@@ -43,16 +42,14 @@ final class ConsoleQueryExecutor
      */
     public function beginTransaction(): bool
     {
-        if ($this->inTransaction) {
+        if ($this->database->isInTransaction()) {
             return false; // Already in transaction
         }
 
         try {
             $this->database->beginTransaction();
-            $this->inTransaction = true;
             return true;
         } catch (\Throwable) {
-            $this->inTransaction = false;
             return false;
         }
     }
@@ -62,13 +59,12 @@ final class ConsoleQueryExecutor
      */
     public function commit(): bool
     {
-        if (!$this->inTransaction) {
+        if (!$this->database->isInTransaction()) {
             return false; // No transaction to commit
         }
 
         try {
             $this->database->commit();
-            $this->inTransaction = false;
             return true;
         } catch (TransactionException) {
             return false;
@@ -80,13 +76,12 @@ final class ConsoleQueryExecutor
      */
     public function rollback(): bool
     {
-        if (!$this->inTransaction) {
+        if (!$this->database->isInTransaction()) {
             return false; // No transaction to rollback
         }
 
         try {
             $this->database->rollback();
-            $this->inTransaction = false;
             return true;
         } catch (TransactionException) {
             return false;
@@ -95,10 +90,14 @@ final class ConsoleQueryExecutor
 
     /**
      * Check if we're currently in a transaction.
+     *
+     * The answer comes from the connection itself, not from an executor-side
+     * flag: executors are created per request, while the transaction lives on
+     * the (persistent) connection, so only the connection holds the truth.
      */
     public function isInTransaction(): bool
     {
-        return $this->inTransaction;
+        return $this->database->isInTransaction();
     }
 
     /**
@@ -166,7 +165,7 @@ final class ConsoleQueryExecutor
             affectedRows: $affectedRows,
             executionTimeMs: $executionTimeMs,
             truncated: $rowCount > $this->maxDisplayRows,
-            inTransaction: $this->inTransaction,
+            inTransaction: $this->database->isInTransaction(),
             isWriteQuery: $isWriteQuery,
         );
     }

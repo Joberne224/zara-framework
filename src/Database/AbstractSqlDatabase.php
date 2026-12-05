@@ -244,6 +244,7 @@ abstract class AbstractSqlDatabase implements DatabaseInterface
     public function beginTransaction(): void
     {
         $this->connections->connect();
+        $this->syncTransactionDepth();
         $this->transactions->begin($this->connections->getPdo());
     }
 
@@ -253,6 +254,7 @@ abstract class AbstractSqlDatabase implements DatabaseInterface
     public function commit(): void
     {
         $this->connections->connect();
+        $this->syncTransactionDepth();
         $this->transactions->commit($this->connections->getPdo());
     }
 
@@ -262,7 +264,54 @@ abstract class AbstractSqlDatabase implements DatabaseInterface
     public function rollback(): void
     {
         $this->connections->connect();
+        $this->syncTransactionDepth();
         $this->transactions->rollback($this->connections->getPdo());
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function isInTransaction(): bool
+    {
+        if (!$this->connections->isConnected()) {
+            return false;
+        }
+
+        return $this->connections->getPdo()->inTransaction();
+    }
+
+    /**
+     * Aligns the tracked nesting depth with the real state of the underlying
+     * PDO. Two situations call for it, both arising when a persistent
+     * connection is reused across requests:
+     *
+     * - the PDO holds a transaction this fresh instance knows nothing about
+     *   (begun by a previous request): adopt it as the outermost level, so a
+     *   subsequent commit()/rollback() targets the real transaction instead of
+     *   failing with "No active transaction";
+     * - the tracked transaction no longer exists on the PDO (it ended
+     *   implicitly — a MySQL DDL statement, or the connection was dropped):
+     *   reset the tracking so callers stop believing a transaction is open.
+     *
+     * Within a single request, a tracked nested savepoint never desynchronizes
+     * (PDO::inTransaction() reflects the outermost transaction only), so the
+     * nesting behavior of transaction() is untouched.
+     */
+    private function syncTransactionDepth(): void
+    {
+        if (!$this->connections->isConnected()) {
+            return;
+        }
+
+        $pdoInTransaction = $this->connections->getPdo()->inTransaction();
+        $depth = $this->transactions->depth();
+
+        if ($pdoInTransaction && $depth === 0) {
+            $this->transactions->adoptOpenTransaction();
+        } elseif (!$pdoInTransaction && $depth > 0) {
+            $this->logger->warning('Tracked transaction no longer exists on the connection (implicit commit?); resetting transaction depth');
+            $this->transactions->reset();
+        }
     }
 
     /**

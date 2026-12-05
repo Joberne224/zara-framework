@@ -28,6 +28,7 @@ final class StudioConnectionManager
 {
     private const SESSION_KEY = 'studio.database_connection';
     private const VERIFIED_AT_KEY = 'studio.database_connection.verified_at';
+    private const CONSOLE_TRANSACTION_KEY = 'studio.console.transaction_open';
 
     private ?DatabaseInterface $database = null;
     private ?string $connectionKey = null;
@@ -45,6 +46,8 @@ final class StudioConnectionManager
      */
     public function connect(array $profile): void
     {
+        $this->abandonConsoleTransaction($this->database);
+        $this->markConsoleTransactionClosed();
         $database = $this->createDatabase($profile);
         $database->connect();
         $database->fetchColumn('SELECT 1');
@@ -55,10 +58,13 @@ final class StudioConnectionManager
         $this->database = $database;
         $this->connectionKey = $this->key($profile);
         $this->inspector = null;
+        $this->reconcileConsoleTransaction($this->database);
     }
 
     public function disconnect(): void
     {
+        $this->abandonConsoleTransaction($this->database);
+        $this->markConsoleTransactionClosed();
         $this->database?->disconnect();
         $this->database = null;
         $this->connectionKey = null;
@@ -227,7 +233,21 @@ final class StudioConnectionManager
                 throw new \InvalidArgumentException('Choose a file-backed SQLite database; in-memory databases do not persist between Studio requests.');
             }
 
-            return new SqliteDatabase(new SqliteConfig($path, rootDirectory: $this->projectRoot), $this->logger, false);
+            return new SqliteDatabase(
+                new SqliteConfig(
+                    $path,
+                    rootDirectory: $this->projectRoot,
+                    // The Studio dev server (php -S) is a single process that
+                    // tears down all PHP state between requests. A persistent
+                    // PDO is the only way the physical connection — and an open
+                    // console transaction with it — survives from one request
+                    // to the next. Abandoned transactions are rolled back by
+                    // reconcileConsoleTransaction().
+                    options: [\PDO::ATTR_PERSISTENT => true],
+                ),
+                $this->logger,
+                false,
+            );
         }
 
         $portText = $profile['port'] ?? '';
@@ -257,6 +277,9 @@ final class StudioConnectionManager
             }
             $options[constant('PDO::MYSQL_ATTR_SSL_CA')] = $sslCa;
         }
+        // Persistent connection: see the SQLite branch above for why the
+        // Studio session connection must survive between requests.
+        $options[\PDO::ATTR_PERSISTENT] = true;
 
         $config = new DatabaseConfig(
             host: $host,
@@ -283,14 +306,107 @@ final class StudioConnectionManager
 
         $key = $this->key($profile);
         if ($this->database === null || $this->connectionKey !== $key || !$this->database->isConnected()) {
+            if ($this->database !== null && $this->database->isConnected()) {
+                // A live connection is being replaced (profile change): a
+                // transaction it held cannot continue on the new connection.
+                $this->abandonConsoleTransaction($this->database);
+                $this->markConsoleTransactionClosed();
+            } elseif ($this->database !== null) {
+                // The connection was dropped: any transaction it held is gone
+                // server-side, so the session flag can only be stale.
+                $this->markConsoleTransactionClosed();
+            }
+            // $this->database === null: a fresh instance in a new request. The
+            // persistent connection may carry the transaction begun in the
+            // previous request — leave the session flag alone and let
+            // reconcileConsoleTransaction() decide below.
             $this->database?->disconnect();
             $this->database = $this->createDatabase($profile);
             $this->database->connect();
             $this->connectionKey = $key;
             $this->inspector = null;
         }
+        $this->reconcileConsoleTransaction($this->database);
 
         return $this->database;
+    }
+
+    /**
+     * Marks the console transaction as expected for the current session. The
+     * flag lets a later request tell an open transaction carried over by the
+     * persistent connection (a transaction begun in an earlier request that
+     * the user still intends to commit or roll back) apart from one abandoned
+     * by a lost session — see reconcileConsoleTransaction().
+     */
+    public function markConsoleTransactionOpen(): void
+    {
+        $this->session->set(self::CONSOLE_TRANSACTION_KEY, true);
+    }
+
+    public function markConsoleTransactionClosed(): void
+    {
+        $this->session->remove(self::CONSOLE_TRANSACTION_KEY);
+    }
+
+    /**
+     * Reconciles the transaction state of a connection with the session flag.
+     *
+     * A persistent connection survives between requests (the Studio dev server
+     * is a single php -S process), so it can reach a new request still holding
+     * the transaction begun in a previous one. Three cases:
+     *
+     * - the session tracks the transaction: keep it — begin/commit/rollback
+     *   continue to work across requests through the same physical connection;
+     * - no session flag but the connection holds a transaction: it is
+     *   abandoned (the session was lost, or ended without closing it) — roll
+     *   it back so locks are never left dangling on the pooled connection;
+     * - the session flag exists but no transaction is open: it ended outside
+     *   the console (implicit commit, dropped connection) — drop the flag.
+     */
+    private function reconcileConsoleTransaction(?DatabaseInterface $database): void
+    {
+        if ($database === null || !$database->isConnected()) {
+            return;
+        }
+
+        if ($database->isInTransaction()) {
+            if ($this->session->get(self::CONSOLE_TRANSACTION_KEY) === true) {
+                return;
+            }
+            try {
+                $database->rollback();
+                $this->logger->warning('Rolled back an abandoned Studio console transaction left open on the reused connection.');
+            } catch (\Throwable $e) {
+                $this->logger->error('Failed to roll back an abandoned Studio console transaction: ' . $e->getMessage());
+            }
+            $this->markConsoleTransactionClosed();
+
+            return;
+        }
+
+        if ($this->session->get(self::CONSOLE_TRANSACTION_KEY) === true) {
+            $this->markConsoleTransactionClosed();
+        }
+    }
+
+    /**
+     * Unconditionally closes a transaction held by a connection that is about
+     * to be discarded or shut down (profile change, disconnect, logout): the
+     * transaction cannot be continued on the next connection, and leaving it
+     * open would strand locks on the pooled persistent connection.
+     */
+    private function abandonConsoleTransaction(?DatabaseInterface $database): void
+    {
+        if ($database === null || !$database->isConnected() || !$database->isInTransaction()) {
+            return;
+        }
+
+        try {
+            $database->rollback();
+            $this->logger->warning('Rolled back the Studio console transaction before closing the connection.');
+        } catch (\Throwable $e) {
+            $this->logger->error('Failed to roll back the Studio console transaction before closing the connection: ' . $e->getMessage());
+        }
     }
 
     /** @param array<string, string> $profile */

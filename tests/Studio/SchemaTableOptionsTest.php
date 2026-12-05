@@ -106,7 +106,13 @@ final class TableOptionsConnection implements ConnectionInterface, PdoProviderIn
 
     public function getPdo(): PDO
     {
-        throw new LogicException('The test database executor does not use PDO.');
+        // StudioConnectionManager::reconcileConsoleTransaction() reads the
+        // transaction state of every connection it hands out. Queries still
+        // go through the executor above; this PDO only has to answer
+        // inTransaction() (always false: no transaction is ever begun here).
+        static $pdo = null;
+
+        return $pdo ??= new PDO('sqlite::memory:');
     }
 
     public function getProfilerInfo(): array

@@ -111,6 +111,23 @@ final class TransactionManager
         $this->depth = 0;
     }
 
+    /**
+     * Adopts a transaction that is already open on the underlying PDO but that
+     * this manager does not know about. This happens when a persistent PDO
+     * connection is reused across requests: the transaction was begun by a
+     * previous request, the PDO — and the server-side transaction it holds —
+     * survived the request shutdown, while this fresh instance's depth started
+     * back at zero. The adopted transaction is tracked as the outermost level
+     * (depth 1), which is what every current caller opens.
+     */
+    public function adoptOpenTransaction(): void
+    {
+        if ($this->depth === 0) {
+            $this->depth = 1;
+            $this->logger?->info('Adopted a transaction already open on the reused connection');
+        }
+    }
+
     private function savepointName(int $depth): string
     {
         return 'zara_sp_' . $depth;

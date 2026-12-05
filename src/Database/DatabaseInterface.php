@@ -123,6 +123,14 @@ interface DatabaseInterface
     public function rollback(): void;
 
     /**
+     * Whether a transaction is currently open on the underlying connection.
+     * Reports the real driver state (PDO), not a tracked assumption: it stays
+     * correct across implicit commits (e.g. MySQL DDL) and across requests
+     * that reuse a persistent connection holding an open transaction.
+     */
+    public function isInTransaction(): bool;
+
+    /**
      * Get the last insert ID.
      * @param string|null $sequenceName Optional sequence name (for databases that support it)
      * @return int|string The last insert ID

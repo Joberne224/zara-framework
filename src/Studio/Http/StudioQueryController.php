@@ -268,6 +268,8 @@ final class StudioQueryController
             }
 
             if ($executor->beginTransaction()) {
+                $this->connections->markConsoleTransactionOpen();
+
                 return $this->redirectWithSuccess('Transaction started.');
             }
 
@@ -302,6 +304,8 @@ final class StudioQueryController
             }
 
             if ($executor->commit()) {
+                $this->connections->markConsoleTransactionClosed();
+
                 return $this->redirectWithSuccess('Transaction committed.');
             }
 
@@ -336,6 +340,8 @@ final class StudioQueryController
             }
 
             if ($executor->rollback()) {
+                $this->connections->markConsoleTransactionClosed();
+
                 return $this->redirectWithSuccess('Transaction rolled back.');
             }
 
