@@ -885,14 +885,21 @@
             // runs, so this can never authorise anything by itself.
             const BLOCKING_KEYWORDS = new Set(['DROP', 'TRUNCATE', 'DELETE', 'UPDATE', 'ALTER']);
 
+            // Block-comment delimiters are assembled at runtime: the view
+            // engine strips literal block comments from templates at compile
+            // time, so a literal delimiter pair in this script would silently
+            // delete everything between the two occurrences.
+            const BLOCK_COMMENT_OPEN = '/' + '*';
+            const BLOCK_COMMENT_CLOSE = '*' + '/';
+
             function stripCommentsAndStrings(sql) {
                 let out = '';
                 let i = 0;
                 while (i < sql.length) {
                     const two = sql.slice(i, i + 2);
-                    if (two === '--' || two === '/*' || sql[i] === '#') {
-                        const end = two === '/*' ? sql.indexOf('*/', i + 2) : sql.indexOf('\n', i);
-                        i = end === -1 ? sql.length : (two === '/*' ? end + 2 : end);
+                    if (two === '--' || two === BLOCK_COMMENT_OPEN || sql[i] === '#') {
+                        const end = two === BLOCK_COMMENT_OPEN ? sql.indexOf(BLOCK_COMMENT_CLOSE, i + 2) : sql.indexOf('\n', i);
+                        i = end === -1 ? sql.length : (two === BLOCK_COMMENT_OPEN ? end + 2 : end);
                         out += ' ';
                         continue;
                     }
