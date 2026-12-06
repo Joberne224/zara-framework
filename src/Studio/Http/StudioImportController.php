@@ -20,6 +20,8 @@ use Zara\Studio\Editing\SqlScriptImporter;
 use Zara\Studio\Editing\TabularDataImporter;
 use Zara\Studio\Exception\InvalidBrowseRequestException;
 use Zara\Studio\Exception\StudioException;
+use Zara\Studio\Performance\ImportPerformanceReport;
+use Zara\Studio\Performance\ImportPerformanceTracker;
 use Zara\View\Interfaces\ViewInterface;
 
 final class StudioImportController
@@ -146,12 +148,15 @@ final class StudioImportController
 
         try {
             $profile = $this->connections->profile() ?? [];
+            $performance = new ImportPerformanceTracker();
             $import = $this->connections->tabularDataImporter()->importTracked(
                 $info->name,
                 $pending['rows'],
                 ($profile['driver'] ?? '') !== 'sqlite',
+                $performance,
             );
         } catch (StudioException | QueryException | TransactionException $e) {
+            $performance->rejected(count($pending['rows']));
             $this->recordImportHistory([
                 'kind' => 'rows',
                 'format' => (string) ($pending['format'] ?? 'data'),
@@ -163,6 +168,7 @@ final class StudioImportController
                 'affectedRows' => 0,
                 'status' => 'failed',
                 'completedStatements' => 0,
+                'report' => $performance->report()->toArray(),
             ]);
             $this->session->remove('studio.import.preview');
             $this->session->setFlash(self::FLASH_ERROR, $e->getMessage());
@@ -182,6 +188,7 @@ final class StudioImportController
             'affectedRows' => $import['count'],
             'status' => 'completed',
             'tracked' => $import['tracked'],
+            'report' => $performance->report()->toArray(),
         ]);
         $this->session->setFlash(
             self::FLASH_SUCCESS,
@@ -336,8 +343,9 @@ final class StudioImportController
         }
 
         $completedStatements = 0;
+        $performance = new ImportPerformanceTracker();
         try {
-            $result = $importer->execute($this->connections->database(), $statements, $completedStatements);
+            $result = $importer->execute($this->connections->database(), $statements, $completedStatements, $performance);
         } catch (\Throwable $exception) {
             $this->session->remove('studio.import.preview');
             $this->recordImportHistory([
@@ -351,6 +359,7 @@ final class StudioImportController
                 'affectedRows' => 0,
                 'completedStatements' => $completedStatements,
                 'status' => 'failed',
+                'report' => $performance->report()->toArray(),
             ]);
             $this->session->setFlash(self::FLASH_ERROR, sprintf(
                 'SQL script failed after %d of %d statement(s): %s',
@@ -374,6 +383,7 @@ final class StudioImportController
             'affectedRows' => $result['affectedRows'],
             'completedStatements' => $result['statements'],
             'status' => 'completed',
+            'report' => $performance->report()->toArray(),
         ]);
         $this->session->setFlash(self::FLASH_SUCCESS, sprintf(
             'SQL script completed: %d statement(s), %d row(s) affected.',
@@ -382,6 +392,87 @@ final class StudioImportController
         ));
 
         return new RedirectResponse($this->gridUrl($table, []));
+    }
+
+    /**
+     * The performance report of the most recent import of this table that has
+     * one, shaped for direct rendering by the browse view: every label and
+     * badge class is resolved here so the template stays presentation-free.
+     * Returns null when no recorded import carries a report (legacy entries,
+     * or no imports).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function latestImportReport(string $table): ?array
+    {
+        foreach ($this->importHistory($table) as $entry) {
+            $stored = $entry['report'] ?? null;
+            if (!is_array($stored)) {
+                continue;
+            }
+            $report = ImportPerformanceReport::fromArray($stored);
+            if ($report === null) {
+                continue;
+            }
+
+            $stateLabel = match ($report->transactionState) {
+                'committed' => 'Committed',
+                'rolled-back' => 'Rolled back',
+                default => 'Not applicable (failed before the transaction started)',
+            };
+            $stateLevel = match ($report->transactionState) {
+                'committed' => 'ok',
+                'rolled-back' => 'failed',
+                default => '',
+            };
+
+            $summary = [
+                ['value' => $report->durationLabel(), 'label' => 'Total duration'],
+                ['value' => $report->peakMemoryLabel(), 'label' => 'Peak memory (process)'],
+                ['value' => $report->startMemoryLabel(), 'label' => 'Memory at start'],
+                ['value' => $report->throughputLabel() ?? 'Not measured', 'label' => 'Average throughput'],
+            ];
+            if ($report->rowsRead !== null) {
+                $summary[] = ['value' => number_format($report->rowsRead), 'label' => 'Rows read'];
+                $summary[] = ['value' => number_format($report->rowsImported ?? 0), 'label' => 'Rows imported'];
+                $summary[] = ['value' => number_format($report->rowsIgnored ?? 0), 'label' => 'Rows ignored'];
+                $summary[] = ['value' => number_format($report->rowsRejected ?? 0), 'label' => 'Rows rejected'];
+            } elseif ($report->statements !== null) {
+                $summary[] = ['value' => number_format($report->statements), 'label' => 'Statements executed'];
+                $summary[] = ['value' => number_format($report->affectedRows ?? 0), 'label' => 'Rows affected'];
+                $summary[] = ['value' => number_format($report->returnedRows ?? 0), 'label' => 'Rows returned'];
+            }
+
+            $transaction = [
+                ['label' => 'Transactional mode', 'value' => $report->transactionMode, 'level' => ''],
+                ['label' => 'Final state', 'value' => $stateLabel, 'level' => $stateLevel],
+                ['label' => 'Transactions used', 'value' => $report->transactionCount === null ? 'Not available' : number_format($report->transactionCount), 'level' => ''],
+                ['label' => 'Commit duration', 'value' => $report->commitDurationMs !== null ? sprintf('%.1f ms', $report->commitDurationMs) : 'Not measured (not instrumented at the database layer)', 'level' => ''],
+                ['label' => 'Rollback duration', 'value' => $report->rollbackDurationMs !== null ? sprintf('%.1f ms', $report->rollbackDurationMs) : 'Not measured (not instrumented at the database layer)', 'level' => ''],
+            ];
+
+            $steps = array_map(
+                static fn (string $name, float $ms): array => ['name' => $name, 'ms' => sprintf('%.1f ms', $ms)],
+                array_keys($report->steps),
+                array_values($report->steps),
+            );
+
+            $diagnostics = [
+                'source' => (string) ($entry['source'] ?? ''),
+                'status' => (string) ($entry['status'] ?? ''),
+                'format' => strtoupper((string) ($entry['format'] ?? '')),
+                'at' => (string) ($entry['at'] ?? ''),
+                'summary' => $summary,
+                'transaction' => $transaction,
+                'steps' => $steps,
+                'recovery' => $report->recovery,
+                'completedAt' => $report->completedAt,
+            ];
+
+            return $diagnostics;
+        }
+
+        return null;
     }
 
     /** @param array<string, mixed> $entry */
@@ -428,6 +519,7 @@ final class StudioImportController
                 'completedStatements' => 0,
                 'undoneRows' => 0,
                 'undoable' => false,
+                'report' => null,
             ];
             // Never make legacy entries undoable simply because they lack the
             // tracking metadata added with safe undo support.

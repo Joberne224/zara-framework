@@ -825,6 +825,7 @@ final class StudioController
             'maxSqlStatements' => SqlScriptImporter::MAX_STATEMENTS,
             'canRunSql' => in_array('database.query', $this->gate->permissions(), true),
             'importHistory' => $this->imports->importHistory($info->name),
+            'importReport' => $this->imports->latestImportReport($info->name),
             'deleteUrl' => $this->router->route('studio.delete', ['table' => $info->name]),
             'pager' => [
                 'first' => $this->gridUrl($info->name, ['page' => 1] + $state),

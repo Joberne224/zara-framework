@@ -9,6 +9,7 @@ use Zara\Database\DatabaseInterface;
 use Zara\Studio\Exception\InvalidBrowseRequestException;
 use Zara\Studio\Exception\ReadOnlyTableException;
 use Zara\Studio\Exception\UnknownTableException;
+use Zara\Studio\Performance\ImportPerformanceTracker;
 use Zara\Studio\Schema\Dto\TableInfo;
 use Zara\Studio\Schema\SchemaInspectorInterface;
 
@@ -129,11 +130,16 @@ final class TabularDataImporter
      * Insert rows atomically and capture primary keys plus fingerprints for a
      * later safe undo. The caller enables row locks for MySQL/PostgreSQL.
      *
+     * When $performance is supplied, real measurements (monotone durations,
+     * memory, transaction outcome) are recorded on it; behaviour is identical
+     * either way.
+     *
      * @param array<mixed> $rows
      * @return array{count:int,tracked:list<array{key:array<string,string>,fingerprint:string}>}
      */
-    public function importTracked(string $table, array $rows, bool $lockRows = true): array
+    public function importTracked(string $table, array $rows, bool $lockRows = true, ?ImportPerformanceTracker $performance = null): array
     {
+        $performance ??= new ImportPerformanceTracker();
         $info = $this->editableTable($table);
         if (count($rows) < 1 || count($rows) > self::MAX_ROWS) {
             throw InvalidBrowseRequestException::create(sprintf(
@@ -155,38 +161,49 @@ final class TabularDataImporter
             }
         }
 
-        $normalized = $this->normalizeRows($info, array_keys($columns), $rows);
+        $normalized = $performance->step(
+            'normalize rows',
+            fn (): array => $this->normalizeRows($info, array_keys($columns), $rows),
+        );
+        $performance->rows(count($rows), null);
 
-        return $this->database->transaction(function () use ($info, $normalized, $lockRows): array {
-            $tracked = [];
-            $canTrack = true;
-            foreach ($normalized as $row) {
-                $insertId = $this->editor->create($info->name, $row);
-                $key = [];
-                foreach ($info->primaryKey as $columnName) {
-                    $column = $info->column($columnName);
-                    if (array_key_exists($columnName, $row) && $row[$columnName] !== null) {
-                        $key[$columnName] = $row[$columnName];
-                    } elseif ($column->autoIncrement && count($info->primaryKey) === 1) {
-                        $key[$columnName] = (string) $insertId;
-                    } else {
-                        $canTrack = false;
-                        break;
+        $result = $performance->transaction(
+            'Single transaction (atomic all-or-nothing)',
+            1,
+            fn (): array => $this->database->transaction(function () use ($info, $normalized, $lockRows): array {
+                $tracked = [];
+                $canTrack = true;
+                foreach ($normalized as $row) {
+                    $insertId = $this->editor->create($info->name, $row);
+                    $key = [];
+                    foreach ($info->primaryKey as $columnName) {
+                        $column = $info->column($columnName);
+                        if (array_key_exists($columnName, $row) && $row[$columnName] !== null) {
+                            $key[$columnName] = $row[$columnName];
+                        } elseif ($column->autoIncrement && count($info->primaryKey) === 1) {
+                            $key[$columnName] = (string) $insertId;
+                        } else {
+                            $canTrack = false;
+                            break;
+                        }
                     }
+                    if (!$canTrack) {
+                        continue;
+                    }
+                    $snapshot = $this->findByPrimaryKey($info, $key, $lockRows);
+                    if ($snapshot === null) {
+                        $canTrack = false;
+                        continue;
+                    }
+                    $tracked[] = ['key' => $key, 'fingerprint' => hash('sha256', serialize($snapshot))];
                 }
-                if (!$canTrack) {
-                    continue;
-                }
-                $snapshot = $this->findByPrimaryKey($info, $key, $lockRows);
-                if ($snapshot === null) {
-                    $canTrack = false;
-                    continue;
-                }
-                $tracked[] = ['key' => $key, 'fingerprint' => hash('sha256', serialize($snapshot))];
-            }
 
-            return ['count' => count($normalized), 'tracked' => $canTrack ? $tracked : []];
-        });
+                return ['count' => count($normalized), 'tracked' => $canTrack ? $tracked : []];
+            }),
+        );
+        $performance->rows(count($rows), $result['count']);
+
+        return $result;
     }
 
     /**

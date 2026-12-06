@@ -6,6 +6,7 @@ namespace Zara\Studio\Editing;
 
 use Zara\Database\DatabaseInterface;
 use Zara\Studio\Exception\InvalidBrowseRequestException;
+use Zara\Studio\Performance\ImportPerformanceTracker;
 
 /** Parses and executes a reviewed, development-only SQL seed script. */
 final class SqlScriptImporter
@@ -119,23 +120,37 @@ final class SqlScriptImporter
     }
 
     /** @param list<string> $statements @return array{statements:int,affectedRows:int,returnedRows:int} */
-    public function execute(DatabaseInterface $database, array $statements, int &$completedStatements): array
+    public function execute(DatabaseInterface $database, array $statements, int &$completedStatements, ?ImportPerformanceTracker $performance = null): array
     {
-        return $database->transaction(function () use ($database, $statements, &$completedStatements): array {
-            $affectedRows = 0;
-            $returnedRows = 0;
-            foreach ($statements as $statement) {
-                if ($this->isReadOnly($this->keyword($statement), $statement)) {
-                    $returnedRows += count($database->query($statement));
-                    $completedStatements++;
-                    continue;
-                }
-                $affectedRows += $database->execute($statement);
-                $completedStatements++;
-            }
+        $performance ??= new ImportPerformanceTracker();
+        $performance->statements(count($statements), 0, 0);
+        // A closure (not an arrow function) so $completedStatements is captured
+        // by reference all the way to the inner transaction body: the caller's
+        // "stopped after N statements" reporting depends on it.
+        $result = $performance->transaction(
+            'Single transaction (atomic all-or-nothing)',
+            1,
+            function () use ($database, $statements, &$completedStatements): array {
+                return $database->transaction(function () use ($database, $statements, &$completedStatements): array {
+                    $affectedRows = 0;
+                    $returnedRows = 0;
+                    foreach ($statements as $statement) {
+                        if ($this->isReadOnly($this->keyword($statement), $statement)) {
+                            $returnedRows += count($database->query($statement));
+                            $completedStatements++;
+                            continue;
+                        }
+                        $affectedRows += $database->execute($statement);
+                        $completedStatements++;
+                    }
 
-            return ['statements' => count($statements), 'affectedRows' => $affectedRows, 'returnedRows' => $returnedRows];
-        });
+                    return ['statements' => count($statements), 'affectedRows' => $affectedRows, 'returnedRows' => $returnedRows];
+                });
+            },
+        );
+        $performance->statements($result['statements'], $result['affectedRows'], $result['returnedRows']);
+
+        return $result;
     }
 
     /** @param list<string> $statements */

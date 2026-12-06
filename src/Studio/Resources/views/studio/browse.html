@@ -138,6 +138,50 @@
         </details>
     {% endif %}
 
+    {% if importReport %}
+    <section class="import-report" aria-labelledby="import-report-title">
+        <h3 id="import-report-title">Import Performance Report</h3>
+        <p class="field-hint">Most recent measured import for this table: {{ importReport.source }}{% if importReport.format %} · {{ importReport.format }}{% endif %} · {{ importReport.status }} · {{ importReport.at }}</p>
+        <div class="import-report-columns">
+            <div class="import-report-block">
+                <h4>Import summary</h4>
+                <div class="import-report-stats">
+                    {% for stat in importReport.summary %}
+                        <div class="import-report-stat"><b>{{ stat.value }}</b><span>{{ stat.label }}</span></div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="import-report-block">
+                <h4>Transaction details</h4>
+                <table class="grid import-report-table">
+                    <tbody>
+                        {% for row in importReport.transaction %}
+                            <tr><th scope="row">{{ row.label }}</th><td>{% if row.level %}<span class="badge badge-{{ row.level }}">{{ row.value }}</span>{% else %}{{ row.value }}{% endif %}</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="import-report-block">
+                <h4>Diagnostics</h4>
+                {% if importReport.steps %}
+                    <table class="grid import-report-table">
+                        <thead><tr><th>Step</th><th>Duration (monotone clock)</th></tr></thead>
+                        <tbody>
+                            {% for step in importReport.steps %}
+                                <tr><td>{{ step.name }}</td><td>{{ step.ms }}</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                {% else %}
+                    <p class="field-hint">No step timing was recorded.</p>
+                {% endif %}
+                {% if importReport.recovery %}<p class="import-report-recovery">{{ importReport.recovery }}</p>{% endif %}
+                <p class="field-hint">Measured by Studio's internal tracker (hrtime monotone clock, runtime memory readings) at {{ importReport.completedAt }}.</p>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
     <details class="filters">
         <summary>Filter columns</summary>
         <div class="filter-body">
