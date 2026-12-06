@@ -95,13 +95,19 @@
         .import-report{margin:0 0 14px;padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
         .import-report h3{margin:0 0 4px;font-size:15px;color:var(--ink)}
         .import-report h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
-        .import-report-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:10px}
+        .import-report-columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:10px}
+        .import-report-block{min-width:0;max-width:100%}
         .import-report-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
-        .import-report-stat{padding:9px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel-2)}
+        .import-report-stat{min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel-2)}
         .import-report-stat b{display:block;font-size:14px;color:var(--ink);overflow-wrap:anywhere}
-        .import-report-stat span{color:var(--muted);font-size:11px}
-        .import-report-table th{color:var(--muted);font-weight:normal;text-align:left;white-space:nowrap}
-        .import-report-table td{color:var(--ink)}
+        .import-report-stat span{color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+        table.import-report-table th,table.import-report-table td{white-space:normal;overflow:visible;text-overflow:clip;max-width:none;overflow-wrap:anywhere}
+        table.import-report-table th{color:var(--muted);font-weight:normal;text-align:left}
+        table.import-report-table td{color:var(--ink)}
+        table.import-report-table .badge{display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+        .import-report-recovery{margin:10px 0 0;padding:9px 10px;border:1px solid rgba(224,164,88,.4);border-radius:7px;color:var(--warn);font-size:13px;overflow-wrap:anywhere}
+        @media(max-width:1100px){.import-report-columns{grid-template-columns:repeat(2,minmax(0,1fr))}}
+        @media(max-width:700px){.import-report-columns{grid-template-columns:1fr}}
         .import-report-recovery{margin:10px 0 0;padding:9px 10px;border:1px solid rgba(224,164,88,.4);border-radius:7px;color:var(--warn);font-size:13px}
         .badge-ok{color:var(--accent);border-color:rgba(89,194,166,.4)}
         .badge-failed{color:var(--danger);border-color:rgba(226,112,122,.4)}
