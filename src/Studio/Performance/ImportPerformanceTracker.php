@@ -22,9 +22,12 @@ use Throwable;
  *   transaction call — committed only when the callback returned, rolled back
  *   only when it threw.
  *
- * Durations of commit and rollback alone are not instrumented here: they
- * happen inside the database layer, and this tracker must not change its
- * behaviour. They stay null and the UI says so.
+ * Durations of commit and rollback alone are not measured by the importer:
+ * they happen inside the database layer. When an observation scope is
+ * available (TransactionObserverAwareInterface, implemented by every SQL
+ * database), the ImportTransactionObserver adapter feeds the real per-attempt
+ * durations measured by the database layer's TransactionManager; without a
+ * scope they stay null and the UI says so.
  */
 final class ImportPerformanceTracker
 {
@@ -46,6 +49,31 @@ final class ImportPerformanceTracker
     private string $transactionState = 'not-applicable';
     private ?int $transactionCount = null;
     private ?string $recovery = null;
+
+    /**
+     * Transactional measurements delivered by the observation scope, when one
+     * is available. Durations are sums over ALL attempts — success and
+     * failure alike, a failed attempt being a real cost — while the success
+     * counters count successful operations only and the failure counters
+     * count the rest. Physical (real PDO transaction) and logical (savepoint)
+     * operations are never mixed. "Measured" flags distinguish a genuine
+     * zero from "no observation was available", which stays null in the
+     * report and renders as "Not measured".
+     */
+    private bool $commitMeasured = false;
+    private bool $rollbackMeasured = false;
+    private bool $logicalCommitMeasured = false;
+    private bool $logicalRollbackMeasured = false;
+    private float $commitDurationTotalMs = 0.0;
+    private float $rollbackDurationTotalMs = 0.0;
+    private float $logicalCommitDurationTotalMs = 0.0;
+    private float $logicalRollbackDurationTotalMs = 0.0;
+    private int $physicalCommitCount = 0;
+    private int $physicalRollbackCount = 0;
+    private int $logicalCommitCount = 0;
+    private int $logicalRollbackCount = 0;
+    private int $failedCommitCount = 0;
+    private int $failedRollbackCount = 0;
 
     public function __construct()
     {
@@ -123,6 +151,58 @@ final class ImportPerformanceTracker
         $this->rowsRejected = $count;
     }
 
+    /**
+     * One physical commit attempt observed at the database layer (success or
+     * failure). The duration of a failed attempt is included: it is a real
+     * cost. Called by the observation adapter, never by the importer.
+     */
+    public function commitMeasured(float $durationMs, bool $succeeded): void
+    {
+        $this->commitMeasured = true;
+        $this->commitDurationTotalMs += $durationMs;
+        if ($succeeded) {
+            $this->physicalCommitCount++;
+        } else {
+            $this->failedCommitCount++;
+        }
+    }
+
+    /** One physical rollback attempt observed at the database layer. */
+    public function rollbackMeasured(float $durationMs, bool $succeeded): void
+    {
+        $this->rollbackMeasured = true;
+        $this->rollbackDurationTotalMs += $durationMs;
+        if ($succeeded) {
+            $this->physicalRollbackCount++;
+        } else {
+            $this->failedRollbackCount++;
+        }
+    }
+
+    /** One savepoint release observed (the logical form of a commit). */
+    public function logicalCommitMeasured(float $durationMs, bool $succeeded): void
+    {
+        $this->logicalCommitMeasured = true;
+        $this->logicalCommitDurationTotalMs += $durationMs;
+        if ($succeeded) {
+            $this->logicalCommitCount++;
+        } else {
+            $this->failedCommitCount++;
+        }
+    }
+
+    /** One rollback-to-savepoint observed (the logical form of a rollback). */
+    public function logicalRollbackMeasured(float $durationMs, bool $succeeded): void
+    {
+        $this->logicalRollbackMeasured = true;
+        $this->logicalRollbackDurationTotalMs += $durationMs;
+        if ($succeeded) {
+            $this->logicalRollbackCount++;
+        } else {
+            $this->failedRollbackCount++;
+        }
+    }
+
     /** Build the immutable report from the real measurements taken so far. */
     public function report(): ImportPerformanceReport
     {
@@ -157,8 +237,16 @@ final class ImportPerformanceTracker
             transactionMode: $this->transactionMode,
             transactionState: $this->transactionState,
             transactionCount: $this->transactionCount,
-            commitDurationMs: null,
-            rollbackDurationMs: null,
+            commitDurationMs: $this->commitMeasured ? $this->commitDurationTotalMs : null,
+            rollbackDurationMs: $this->rollbackMeasured ? $this->rollbackDurationTotalMs : null,
+            logicalCommitDurationMs: $this->logicalCommitMeasured ? $this->logicalCommitDurationTotalMs : null,
+            logicalRollbackDurationMs: $this->logicalRollbackMeasured ? $this->logicalRollbackDurationTotalMs : null,
+            physicalCommitCount: $this->commitMeasured ? $this->physicalCommitCount : null,
+            physicalRollbackCount: $this->rollbackMeasured ? $this->physicalRollbackCount : null,
+            logicalCommitCount: $this->logicalCommitMeasured ? $this->logicalCommitCount : null,
+            logicalRollbackCount: $this->logicalRollbackMeasured ? $this->logicalRollbackCount : null,
+            failedCommitCount: ($this->commitMeasured || $this->logicalCommitMeasured) ? $this->failedCommitCount : null,
+            failedRollbackCount: ($this->rollbackMeasured || $this->logicalRollbackMeasured) ? $this->failedRollbackCount : null,
             recovery: $this->recovery,
             steps: $this->steps,
             completedAt: gmdate('Y-m-d H:i:s') . ' UTC',

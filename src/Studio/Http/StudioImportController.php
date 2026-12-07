@@ -15,6 +15,7 @@ use Zara\Core\Http\RedirectResponse;
 use Zara\Core\Routing\Interfaces\RouterInterface;
 use Zara\Database\Exceptions\QueryException;
 use Zara\Database\Exceptions\TransactionException;
+use Zara\Database\Instrumentation\TransactionObserverAwareInterface;
 use Zara\Studio\Database\StudioConnectionManager;
 use Zara\Studio\Editing\SqlScriptImporter;
 use Zara\Studio\Editing\TabularDataImporter;
@@ -22,6 +23,7 @@ use Zara\Studio\Exception\InvalidBrowseRequestException;
 use Zara\Studio\Exception\StudioException;
 use Zara\Studio\Performance\ImportPerformanceReport;
 use Zara\Studio\Performance\ImportPerformanceTracker;
+use Zara\Studio\Performance\ImportTransactionObserver;
 use Zara\View\Interfaces\ViewInterface;
 
 final class StudioImportController
@@ -149,12 +151,12 @@ final class StudioImportController
         try {
             $profile = $this->connections->profile() ?? [];
             $performance = new ImportPerformanceTracker();
-            $import = $this->connections->tabularDataImporter()->importTracked(
+            $import = $this->runObserved($performance, fn (): array => $this->connections->tabularDataImporter()->importTracked(
                 $info->name,
                 $pending['rows'],
                 ($profile['driver'] ?? '') !== 'sqlite',
                 $performance,
-            );
+            ));
         } catch (StudioException | QueryException | TransactionException $e) {
             $performance->rejected(count($pending['rows']));
             $this->recordImportHistory([
@@ -345,7 +347,7 @@ final class StudioImportController
         $completedStatements = 0;
         $performance = new ImportPerformanceTracker();
         try {
-            $result = $importer->execute($this->connections->database(), $statements, $completedStatements, $performance);
+            $result = $this->runObserved($performance, fn (): array => $importer->execute($this->connections->database(), $statements, $completedStatements, $performance));
         } catch (\Throwable $exception) {
             $this->session->remove('studio.import.preview');
             $this->recordImportHistory([
@@ -392,6 +394,31 @@ final class StudioImportController
         ));
 
         return new RedirectResponse($this->gridUrl($table, []));
+    }
+
+    /**
+     * Runs one import with the transaction observer installed, so the report
+     * carries the real commit/rollback measurements taken by the database
+     * layer. The scope is exclusive for its duration and the observer is
+     * restored even when the import fails. When the active database does not
+     * implement TransactionObserverAwareInterface, the import runs unobserved
+     * and the report keeps its "Not measured" entries.
+     */
+    private function runObserved(ImportPerformanceTracker $performance, callable $work): mixed
+    {
+        $database = $this->connections->database();
+        if (!$database instanceof TransactionObserverAwareInterface) {
+            return $work();
+        }
+
+        return $database->withTransactionObserver(new ImportTransactionObserver($performance), $work);
+    }
+
+    private static function formatMeasuredDuration(?float $ms): string
+    {
+        return $ms !== null
+            ? sprintf('%.1f ms (attempts, success and failure)', $ms)
+            : 'Not measured (no transaction observation available)';
     }
 
     /**
@@ -447,9 +474,33 @@ final class StudioImportController
                 ['label' => 'Transactional mode', 'value' => $report->transactionMode, 'level' => ''],
                 ['label' => 'Final state', 'value' => $stateLabel, 'level' => $stateLevel],
                 ['label' => 'Transactions used', 'value' => $report->transactionCount === null ? 'Not available' : number_format($report->transactionCount), 'level' => ''],
-                ['label' => 'Commit duration', 'value' => $report->commitDurationMs !== null ? sprintf('%.1f ms', $report->commitDurationMs) : 'Not measured (not instrumented at the database layer)', 'level' => ''],
-                ['label' => 'Rollback duration', 'value' => $report->rollbackDurationMs !== null ? sprintf('%.1f ms', $report->rollbackDurationMs) : 'Not measured (not instrumented at the database layer)', 'level' => ''],
+                ['label' => 'Commit duration (physical)', 'value' => self::formatMeasuredDuration($report->commitDurationMs), 'level' => ''],
+                ['label' => 'Rollback duration (physical)', 'value' => self::formatMeasuredDuration($report->rollbackDurationMs), 'level' => ''],
             ];
+            if ($report->logicalCommitDurationMs !== null) {
+                $transaction[] = ['label' => 'Savepoint release duration (logical)', 'value' => sprintf('%.1f ms (attempts, success and failure)', $report->logicalCommitDurationMs), 'level' => ''];
+            }
+            if ($report->logicalRollbackDurationMs !== null) {
+                $transaction[] = ['label' => 'Savepoint rollback duration (logical)', 'value' => sprintf('%.1f ms (attempts, success and failure)', $report->logicalRollbackDurationMs), 'level' => ''];
+            }
+            if ($report->physicalCommitCount !== null) {
+                $transaction[] = ['label' => 'Physical commits', 'value' => number_format($report->physicalCommitCount), 'level' => ''];
+            }
+            if ($report->physicalRollbackCount !== null) {
+                $transaction[] = ['label' => 'Physical rollbacks', 'value' => number_format($report->physicalRollbackCount), 'level' => ''];
+            }
+            if ($report->logicalCommitCount !== null) {
+                $transaction[] = ['label' => 'Savepoint releases', 'value' => number_format($report->logicalCommitCount), 'level' => ''];
+            }
+            if ($report->logicalRollbackCount !== null) {
+                $transaction[] = ['label' => 'Savepoint rollbacks', 'value' => number_format($report->logicalRollbackCount), 'level' => ''];
+            }
+            if ($report->failedCommitCount !== null) {
+                $transaction[] = ['label' => 'Failed commit attempts', 'value' => number_format($report->failedCommitCount), 'level' => $report->failedCommitCount > 0 ? 'failed' : ''];
+            }
+            if ($report->failedRollbackCount !== null) {
+                $transaction[] = ['label' => 'Failed rollback attempts', 'value' => number_format($report->failedRollbackCount), 'level' => $report->failedRollbackCount > 0 ? 'failed' : ''];
+            }
 
             $steps = array_map(
                 static fn (string $name, float $ms): array => ['name' => $name, 'ms' => sprintf('%.1f ms', $ms)],

@@ -300,5 +300,113 @@ foreach ($latest['transaction'] as $row) {
 expect($stateRow !== null && $stateRow['level'] === 'ok', 'M3: committed state maps to the ok badge');
 expect($controller->latestImportReport('no_such_table') === null, 'M3: table without reports yields null');
 
+// --- O: transaction observation (real SQLite, real imports) ---------------------
+//
+// The observer is installed exactly the way StudioImportController does it:
+// through the TransactionObserverAwareInterface scope, around the production
+// import calls. Durations come from the database layer's own TransactionManager
+// instrumentation — nothing is simulated.
+
+use Zara\Database\Instrumentation\TransactionObserverAwareInterface;
+use Zara\Studio\Performance\ImportTransactionObserver;
+
+expect($database instanceof TransactionObserverAwareInterface, 'O: the SQLite database supports transaction observation');
+
+$performance = new ImportPerformanceTracker();
+$preview = $importer->preview('imp_items', 'csv', "name,score\nobserved,1\ntwice,2");
+$observedResult = $database->withTransactionObserver(
+    new ImportTransactionObserver($performance),
+    fn (): array => $importer->importTracked('imp_items', $preview['rows'], false, $performance),
+);
+$observedReport = $performance->report();
+expect($observedResult['count'] === 2, 'O: observed import succeeds unchanged');
+expect($observedReport->transactionState === 'committed', 'O: observed import committed');
+expect($observedReport->commitDurationMs !== null && $observedReport->commitDurationMs >= 0, 'O: physical commit duration really measured');
+expect($observedReport->physicalCommitCount === 1, 'O: exactly one physical commit');
+expect($observedReport->physicalRollbackCount === null || $observedReport->physicalRollbackCount === 0, 'O: no physical rollback on a clean import (never attempted = never measured)');
+expect($observedReport->failedCommitCount === 0 && ($observedReport->failedRollbackCount === null || $observedReport->failedRollbackCount === 0), 'O: no failed attempts on a clean import');
+expect($observedReport->logicalCommitDurationMs === null && $observedReport->logicalCommitCount === null, 'O: no logical (savepoint) activity on a flat import — honestly absent');
+expect(rowCount($database, 'imp_items') >= 11, 'O: observed import really persisted');
+
+// The rendered report (as the controller builds it for browse.html) shows the
+// real measured commit duration. History is recorded exactly the way the
+// controller does after a successful import.
+$recordHistory = new ReflectionMethod(StudioImportController::class, 'recordImportHistory');
+$recordHistory->setAccessible(true);
+$recordHistory->invoke($controller, [
+    'kind' => 'rows',
+    'format' => 'csv',
+    'source' => 'observed.csv',
+    'table' => 'imp_items',
+    'bytes' => 24,
+    'records' => 2,
+    'statements' => 0,
+    'affectedRows' => 2,
+    'status' => 'completed',
+    'tracked' => true,
+    'report' => $observedReport->toArray(),
+]);
+$rendered = $controller->latestImportReport('imp_items');
+expect($rendered !== null, 'O: latestImportReport still works after observed imports');
+$hasMeasured = false;
+foreach ($rendered['transaction'] as $row) {
+    if ($row['label'] === 'Commit duration (physical)') {
+        $hasMeasured = str_contains((string) $row['value'], 'ms');
+    }
+}
+expect($hasMeasured, 'O: the rendered report shows the real measured commit duration');
+$observedAt = rowCount($database, 'imp_items');
+
+// Observed failure: the real rollback is measured, the database stays empty.
+$performance = new ImportPerformanceTracker();
+try {
+    $database->withTransactionObserver(
+        new ImportTransactionObserver($performance),
+        fn (): array => $importer->importTracked('imp_unique', [['code' => 'OBS1'], ['code' => 'OBS1']], false, $performance),
+    );
+    expect(false, 'O: duplicate code must throw even under observation');
+} catch (\Throwable) {
+    $performance->rejected(2);
+    $failedReport = $performance->report();
+    expect($failedReport->transactionState === 'rolled-back', 'O: observed failure rolled back');
+    expect($failedReport->rollbackDurationMs !== null && $failedReport->rollbackDurationMs >= 0, 'O: physical rollback duration really measured');
+    expect($failedReport->physicalRollbackCount === 1, 'O: exactly one physical rollback');
+    expect($failedReport->commitDurationMs === null, 'O: no commit was attempted, no commit duration invented');
+    expect($failedReport->physicalCommitCount === null, 'O: no physical commit count on a rolled-back import');
+}
+expect(rowCount($database, 'imp_unique') === 0, 'O: rollback verified against the database under observation');
+
+// Unobserved path is unchanged: without a scope, commit/rollback stay "Not measured".
+$performance = new ImportPerformanceTracker();
+$importer->importTracked('imp_items', [['name' => 'plain', 'score' => '3']], false, $performance);
+$plainReport = $performance->report();
+expect($plainReport->commitDurationMs === null && $plainReport->rollbackDurationMs === null, 'O: unobserved import keeps Not measured');
+expect($plainReport->physicalCommitCount === null, 'O: unobserved import has no commit count');
+
+// Successive physical transactions in one scope are all counted.
+$performance = new ImportPerformanceTracker();
+$database->withTransactionObserver(new ImportTransactionObserver($performance), function () use ($database): void {
+    $database->transaction(function (): void {});
+    $database->transaction(function (): void {});
+});
+$successiveReport = $performance->report();
+expect($successiveReport->physicalCommitCount === 2, 'O: two successive physical transactions both counted');
+expect($successiveReport->physicalRollbackCount === null || $successiveReport->physicalRollbackCount === 0, 'O: successive commits, no rollbacks (never attempted = never measured)');
+expect($successiveReport->commitDurationMs !== null, 'O: successive commits summed into one measured duration');
+
+// Legacy entries (written before this instrumentation) stay readable and
+// render as "Not measured" — no fabricated values.
+$legacy = ImportPerformanceReport::fromArray([
+    'totalDurationMs' => 5.0,
+    'startMemoryBytes' => 1000,
+    'peakMemoryBytes' => 2000,
+    'transactionMode' => 'Single transaction (atomic all-or-nothing)',
+    'transactionState' => 'committed',
+    'transactionCount' => 1,
+]);
+expect($legacy !== null, 'O: legacy report entry parses');
+expect($legacy->commitDurationMs === null && $legacy->rollbackDurationMs === null, 'O: legacy entry has no commit/rollback duration');
+expect($legacy->physicalCommitCount === null && $legacy->failedCommitCount === null, 'O: legacy entry has no observation counters');
+
 $cleanup();
 echo "IMPORT_PERFORMANCE_REPORT_TESTS_OK\n";

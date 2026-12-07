@@ -7,6 +7,8 @@ use Psr\Log\LoggerInterface;
 use Zara\Database\Internal\ConnectionInterface;
 use Zara\Database\Instrumentation\QueryObserverRegistry;
 use Zara\Database\Exceptions\QueryException;
+use Zara\Database\Instrumentation\TransactionObserverAwareInterface;
+use Zara\Database\Instrumentation\TransactionObserverInterface;
 use Zara\Database\Internal\IdentifierQuoterInterface;
 use Zara\Database\Internal\PdoProviderInterface;
 use Zara\Database\Internal\StatementExecutorInterface;
@@ -27,7 +29,7 @@ use Zara\Database\Internal\Shared\TransactionManager;
  * them to parent::__construct(); StatementCache and TransactionManager are
  * already engine-agnostic and shared as-is.
  */
-abstract class AbstractSqlDatabase implements DatabaseInterface
+abstract class AbstractSqlDatabase implements DatabaseInterface, TransactionObserverAwareInterface
 {
     public function __construct(
         protected readonly ConnectionInterface&PdoProviderInterface $connections,
@@ -479,6 +481,23 @@ abstract class AbstractSqlDatabase implements DatabaseInterface
                 $this->logger->error('Rollback failed during transaction: ' . $rollbackException->getMessage());
             }
             throw $e;
+        }
+    }
+
+    /**
+     * {@inheritdoc}
+     *
+     * The previous observer is restored in a finally block, so the scope
+     * closes even when $work throws — including nested scopes, which restore
+     * their parent's observer rather than clearing it.
+     */
+    public function withTransactionObserver(TransactionObserverInterface $observer, callable $work): mixed
+    {
+        $previous = $this->transactions->setTransactionObserver($observer);
+        try {
+            return $work();
+        } finally {
+            $this->transactions->setTransactionObserver($previous);
         }
     }
 

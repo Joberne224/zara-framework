@@ -34,8 +34,25 @@ final class ImportPerformanceReport
         public readonly string $transactionMode,
         public readonly string $transactionState,
         public readonly ?int $transactionCount,
+        /**
+         * Physical (real PDO transaction) durations: sum over ALL attempts,
+         * success and failure alike, of the time the database layer spent in
+         * the commit/rollback call. Null when no transaction observation was
+         * available (legacy entries, or an unobservable driver).
+         */
         public readonly ?float $commitDurationMs,
         public readonly ?float $rollbackDurationMs,
+        /** Logical (savepoint) counterparts — never summed with the physical ones. */
+        public readonly ?float $logicalCommitDurationMs,
+        public readonly ?float $logicalRollbackDurationMs,
+        /** Successful operations only. */
+        public readonly ?int $physicalCommitCount,
+        public readonly ?int $physicalRollbackCount,
+        public readonly ?int $logicalCommitCount,
+        public readonly ?int $logicalRollbackCount,
+        /** Attempts that failed, physical and logical combined per direction. */
+        public readonly ?int $failedCommitCount,
+        public readonly ?int $failedRollbackCount,
         public readonly ?string $recovery,
         public readonly array $steps,
         public readonly string $completedAt,
@@ -96,6 +113,14 @@ final class ImportPerformanceReport
             'transactionCount' => $this->transactionCount,
             'commitDurationMs' => $this->commitDurationMs,
             'rollbackDurationMs' => $this->rollbackDurationMs,
+            'logicalCommitDurationMs' => $this->logicalCommitDurationMs,
+            'logicalRollbackDurationMs' => $this->logicalRollbackDurationMs,
+            'physicalCommitCount' => $this->physicalCommitCount,
+            'physicalRollbackCount' => $this->physicalRollbackCount,
+            'logicalCommitCount' => $this->logicalCommitCount,
+            'logicalRollbackCount' => $this->logicalRollbackCount,
+            'failedCommitCount' => $this->failedCommitCount,
+            'failedRollbackCount' => $this->failedRollbackCount,
             'recovery' => $this->recovery,
             'steps' => $this->steps,
             'completedAt' => $this->completedAt,
@@ -136,6 +161,14 @@ final class ImportPerformanceReport
             transactionCount: $int($data['transactionCount'] ?? null),
             commitDurationMs: $float($data['commitDurationMs'] ?? null),
             rollbackDurationMs: $float($data['rollbackDurationMs'] ?? null),
+            logicalCommitDurationMs: $float($data['logicalCommitDurationMs'] ?? null),
+            logicalRollbackDurationMs: $float($data['logicalRollbackDurationMs'] ?? null),
+            physicalCommitCount: $int($data['physicalCommitCount'] ?? null),
+            physicalRollbackCount: $int($data['physicalRollbackCount'] ?? null),
+            logicalCommitCount: $int($data['logicalCommitCount'] ?? null),
+            logicalRollbackCount: $int($data['logicalRollbackCount'] ?? null),
+            failedCommitCount: $int($data['failedCommitCount'] ?? null),
+            failedRollbackCount: $int($data['failedRollbackCount'] ?? null),
             recovery: isset($data['recovery']) && is_string($data['recovery']) ? $data['recovery'] : null,
             steps: $steps,
             completedAt: is_string($data['completedAt'] ?? null) ? $data['completedAt'] : '',
