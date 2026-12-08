@@ -1,6 +1,6 @@
 {
     "name": "joberne224/zara-framework",
-    "description": "Zara - Un micro-framework PHP moderne, léger et extensible",
+    "description": "Zara - A modern, lightweight, and extensible PHP micro-framework.",
     "type": "library",
     "license": "MIT",
     "keywords": [
