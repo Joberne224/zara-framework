@@ -88,7 +88,7 @@ final class StudioCommandRunner
         $application = new ConsoleApplication('Zara Studio', '1.0.0');
         $application->setAutoExit(false);
         $application->setCatchExceptions(false);
-        $application->add($command);
+        $application->addCommand($command);
 
         $output = new LimitedConsoleOutput(self::OUTPUT_LIMIT);
         try {

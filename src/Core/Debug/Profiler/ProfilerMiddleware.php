@@ -6,7 +6,6 @@ namespace Zara\Core\Debug\Profiler;
 use Zara\Core\Http\Interfaces\RequestInterface;
 use Zara\Core\Http\Interfaces\ResponseInterface;
 use Zara\Core\Http\Interfaces\MiddlewareInterface;
-use Zara\Core\Http\Request;
 use Zara\Core\Http\Response;
 use Zara\Core\Config\Env;
 use Zara\Core\Debug\Profiler\Support\QueryTracker;
@@ -133,7 +132,7 @@ final class ProfilerMiddleware implements MiddlewareInterface
             return $response->withBody($html);
         }
 
-        $bar     = $this->renderer->render();
+        $bar = $this->renderer->render();
         $closing = strrpos($html, '</body>');
 
         if ($closing === false) {

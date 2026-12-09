@@ -175,9 +175,18 @@ final class SqliteStudioDatabaseProvisioner implements StudioDatabaseProvisioner
     {
         try {
             // Read-only: inspection must never create or migrate a file as a side effect.
-            $connection = new PDO('sqlite:' . $path, null, null, [
-                PDO::SQLITE_ATTR_OPEN_FLAGS => PDO::SQLITE_OPEN_READONLY,
-            ]);
+            // Prefer the driver-specific Pdo\Sqlite constants — the global
+            // PDO::SQLITE_* aliases are deprecated (PHP 8.1) and removed in PHP 9.
+            // The lookup stays dynamic (defined()/constant()) because some PHP
+            // builds do not expose the Pdo\Sqlite class at all, and the same
+            // guarded-constant pattern is used for the MySQL driver constants.
+            $openFlagOption = defined('Pdo\Sqlite::ATTR_OPEN_FLAGS')
+                ? constant('Pdo\Sqlite::ATTR_OPEN_FLAGS')
+                : constant('PDO::SQLITE_ATTR_OPEN_FLAGS');
+            $readOnlyFlag = defined('Pdo\Sqlite::OPEN_READONLY')
+                ? constant('Pdo\Sqlite::OPEN_READONLY')
+                : constant('PDO::SQLITE_OPEN_READONLY');
+            $connection = new PDO('sqlite:' . $path, null, null, [$openFlagOption => $readOnlyFlag]);
             $connection->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         } catch (PDOException $exception) {
             throw new InvalidArgumentException('The SQLite database file is not readable.', previous: $exception);
